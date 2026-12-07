@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { numberArray, oneOf, stringArray, usePersistentState } from '../hooks/usePersistentState';
 import { CartesianGrid, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
 import { simulate, type InvestmentInputs, type SimulationSummary } from '../lib/calculator';
 import { formatAxis, formatCompact, formatCompactToman, formatNumber } from '../lib/format';
@@ -33,10 +34,14 @@ interface Props {
 }
 
 export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
-  const [amounts, setAmounts] = useState<number[]>([2, 3, 5, 10]);
+  const [amounts, setAmounts] = usePersistentState<number[]>(
+    'compare-amounts',
+    [2, 3, 5, 10],
+    numberArray(LIMITS.monthlyInvestmentMillion.min, LIMITS.monthlyInvestmentMillion.max, MAX_COMPARE),
+  );
   const [newAmount, setNewAmount] = useState('');
-  const [selected, setSelected] = useState<string[]>([]);
-  const [metric, setMetric] = useState<Metric>('nextMonthlyProfit');
+  const [selected, setSelected] = usePersistentState<string[]>('compare-selected', [], stringArray);
+  const [metric, setMetric] = usePersistentState<Metric>('compare-metric', 'nextMonthlyProfit', oneOf<Metric>('nextMonthlyProfit', 'totalAssets', 'totalUnits'));
 
   const validSelected = selected.filter((id) => scenarios.some((s) => s.id === id));
 

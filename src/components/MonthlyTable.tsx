@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { oneOf, usePersistentState } from '../hooks/usePersistentState';
 import type { MonthRecord } from '../lib/calculator';
 import { COLUMNS, cellValue, type ColumnKey } from '../lib/columns';
 import { formatNumber } from '../lib/format';
@@ -26,10 +27,21 @@ const SUM_KEYS: ColumnKey[] = ['contribution', 'extraContribution', 'unitsFromCo
 
 export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
   const totalYears = records.length ? records[records.length - 1].year : 0;
-  const [year, setYear] = useState<number | 'all'>('all');
+  const [year, setYear] = usePersistentState<number | 'all'>('table-year', 'all', (raw) =>
+    raw === 'all' || (typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= 30) ? (raw as number | 'all') : null,
+  );
   const [query, setQuery] = useState('');
-  const [rowFilter, setRowFilter] = useState<RowFilter>('all');
-  const [sort, setSort] = useState<{ key: ColumnKey; dir: 'asc' | 'desc' }>({ key: 'month', dir: 'asc' });
+  const [rowFilter, setRowFilter] = usePersistentState<RowFilter>(
+    'table-filter',
+    'all',
+    oneOf<RowFilter>('all', 'deposit', 'extra', 'profitPurchase', 'noDeposit'),
+  );
+  const [sort, setSort] = usePersistentState<{ key: ColumnKey; dir: 'asc' | 'desc' }>('table-sort', { key: 'month', dir: 'asc' }, (raw) => {
+    const r = raw as { key?: unknown; dir?: unknown } | null;
+    return r && COLUMNS.some((c) => c.key === r.key) && (r.dir === 'asc' || r.dir === 'desc')
+      ? { key: r.key as ColumnKey, dir: r.dir }
+      : null;
+  });
 
   const activeYear = year !== 'all' && year > totalYears ? 'all' : year;
 

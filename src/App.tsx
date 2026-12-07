@@ -12,6 +12,7 @@ import { Scenarios } from './components/Scenarios';
 import { SaveDialog } from './components/SaveDialog';
 import { ExtraDeposits, type ExtraDepositsHandle } from './components/ExtraDeposits';
 import { IconDownload, IconInfo, IconPrint } from './components/Icons';
+import { oneOf, usePersistentState } from './hooks/usePersistentState';
 
 export default function App() {
   const [initial] = useState<InvestmentInputs>(() => loadCurrentInputs() ?? DEFAULT_INPUTS);
@@ -24,7 +25,7 @@ export default function App() {
     [settings, extras],
   );
   const extrasRef = useRef<ExtraDepositsHandle>(null);
-  const [granularity, setGranularity] = useState<Granularity>('yearly');
+  const [granularity, setGranularity] = usePersistentState<Granularity>('granularity', 'yearly', oneOf('yearly', 'monthly'));
   const [scenarios, setScenarios] = useState<SavedScenario[]>(() => loadScenarios());
   const [saveOpen, setSaveOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -96,6 +97,10 @@ export default function App() {
             </p>
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">ماشین‌حساب هوشمند سرمایه‌گذاری و سود مرکب</h1>
             <p className="mt-2 text-base text-slate-600">برنامه‌ریزی سرمایه‌گذاری امروز، محاسبه درآمد فردا</p>
+            <p className="no-print mt-2 inline-flex items-center gap-1.5 text-xs text-slate-500">
+              <span className="size-1.5 rounded-full bg-profit" aria-hidden />
+              همه تغییرات شما به‌طور خودکار در همین مرورگر ذخیره می‌شود
+            </p>
           </div>
           <div className="no-print flex flex-wrap gap-2">
             <ToolbarButton onClick={handleExcel} disabled={exporting}>
