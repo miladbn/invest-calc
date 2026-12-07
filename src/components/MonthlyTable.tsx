@@ -88,7 +88,7 @@ export function MonthlyTable({ records, depositMonths, onAddExtra, columns = COL
   };
 
   return (
-    <section aria-labelledby="table-title" className="print-shadow-none rounded-3xl border border-slate-200/80 bg-white shadow-sm">
+    <section aria-labelledby="table-title" className="print-shadow-none rounded-3xl border border-slate-200/80 bg-surface shadow-sm">
       <div className="flex flex-col gap-4 border-b border-slate-100 p-5 sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -114,7 +114,7 @@ export function MonthlyTable({ records, depositMonths, onAddExtra, columns = COL
             <select
               value={activeYear}
               onChange={(e) => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-              className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+              className="h-9 rounded-lg border border-slate-200 bg-surface px-3 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
               aria-label="فیلتر سال"
             >
               <option value="all">همه سال‌ها</option>
@@ -144,7 +144,7 @@ export function MonthlyTable({ records, depositMonths, onAddExtra, columns = COL
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="جستجوی عدد یا تاریخ، مثلاً ۱۲۰ یا مهر ۱۴۱۰…"
-              className="h-10 w-full rounded-xl border border-slate-200 bg-white pr-9 pl-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+              className="h-10 w-full rounded-xl border border-slate-200 bg-surface pr-9 pl-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
             />
           </label>
           <div className="flex flex-wrap gap-1.5">
@@ -155,7 +155,7 @@ export function MonthlyTable({ records, depositMonths, onAddExtra, columns = COL
                 onClick={() => setRowFilter(f.value)}
                 aria-pressed={rowFilter === f.value}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  rowFilter === f.value ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  rowFilter === f.value ? 'bg-ink text-ink-contrast' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
                 {f.label}

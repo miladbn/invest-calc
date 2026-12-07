@@ -5,6 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="محاسبه رشد سرمایه، سود ماهانه و سرمایه‌گذاری مجدد سودها با سود مرکب" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232563eb'/><path d='M7 22l6-6 4 4 8-9' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+    <meta name="theme-color" content="#f5f7fb" />
+    <script>
+      // Apply the saved theme before first paint to avoid a light flash.
+      try {
+        var p = JSON.parse(localStorage.getItem('investment-calc:ui:theme') || '"system"');
+        if (p === 'dark' || (p === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    </script>
     <title>ماشین‌حساب هوشمند سرمایه‌گذاری و سود مرکب</title>
   </head>
   <body>

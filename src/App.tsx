@@ -30,12 +30,14 @@ import { Scenarios } from './components/Scenarios';
 import { SaveDialog } from './components/SaveDialog';
 import { CashFlows, type CashFlowsHandle } from './components/CashFlows';
 import { AdvancedSettings } from './components/AdvancedSettings';
-import { IconDownload, IconInfo, IconLink, IconPrint } from './components/Icons';
+import { IconDownload, IconInfo, IconLink, IconMonitor, IconMoon, IconPrint, IconSun } from './components/Icons';
+import { ThemeContext, useThemeController, type ThemePreference } from './hooks/useTheme';
 import { BackupPanel } from './components/BackupPanel';
 import { buildShareUrl, readShareHash } from './lib/share';
 import { oneOf, usePersistentState } from './hooks/usePersistentState';
 
 export default function App() {
+  const { preference: themePref, setPreference: setThemePref, theme } = useThemeController();
   // A shared link (#s=...) takes precedence over what is saved in this browser.
   const [shared] = useState(() => readShareHash(window.location.hash));
   const [initial] = useState<InvestmentInputs>(() => shared?.inputs ?? loadCurrentInputs() ?? DEFAULT_INPUTS);
@@ -166,11 +168,12 @@ export default function App() {
   const defaultScenarioName = `${formatDecimal(inputs.monthlyInvestmentMillion)} میلیون × ${formatNumber(inputs.depositMonths)} ماه — ${formatNumber(inputs.totalYears)} سال`;
 
   return (
+    <ThemeContext.Provider value={theme}>
     <div className="min-h-screen">
-      <header className="relative overflow-hidden border-b border-slate-200/70 bg-white">
+      <header className="relative overflow-hidden border-b border-slate-200/70 bg-surface">
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(60rem_20rem_at_85%_-20%,#dbeafe,transparent),radial-gradient(40rem_16rem_at_0%_0%,#dcfce7,transparent)]"
+          className="pointer-events-none absolute inset-0 dark:opacity-15 bg-[radial-gradient(60rem_20rem_at_85%_-20%,#dbeafe,transparent),radial-gradient(40rem_16rem_at_0%_0%,#dcfce7,transparent)]"
         />
         <div className="relative mx-auto flex max-w-7xl flex-col gap-5 px-4 py-7 sm:px-6 md:flex-row md:items-end md:justify-between lg:px-8">
           <div>
@@ -197,6 +200,7 @@ export default function App() {
             <ToolbarButton onClick={handleShare}>
               <IconLink /> لینک اشتراکی
             </ToolbarButton>
+            <ThemeToggle value={themePref} onChange={setThemePref} />
           </div>
         </div>
       </header>
@@ -292,13 +296,14 @@ export default function App() {
 
       <div
         aria-live="polite"
-        className={`no-print fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-lg transition-all duration-300 ${
+        className={`no-print fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-ink px-4 py-2.5 text-sm text-ink-contrast shadow-lg transition-all duration-300 ${
           toast ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'
         }`}
       >
         {toast}
       </div>
     </div>
+    </ThemeContext.Provider>
   );
 }
 
@@ -309,12 +314,41 @@ const MARKER_LABELS: Record<string, string> = {
   payoutStart: 'شروع برداشت',
 };
 
+const THEME_OPTIONS: { value: ThemePreference; label: string; icon: React.ReactNode }[] = [
+  { value: 'light', label: 'روشن', icon: <IconSun /> },
+  { value: 'dark', label: 'تیره', icon: <IconMoon /> },
+  { value: 'system', label: 'مطابق سیستم', icon: <IconMonitor /> },
+];
+
+function ThemeToggle({ value, onChange }: { value: ThemePreference; onChange: (v: ThemePreference) => void }) {
+  return (
+    <div role="radiogroup" aria-label="حالت نمایش" className="inline-flex rounded-xl border border-slate-200 bg-surface/80 p-0.5 shadow-sm">
+      {THEME_OPTIONS.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          aria-label={o.label}
+          title={o.label}
+          onClick={() => onChange(o.value)}
+          className={`grid size-8 place-items-center rounded-lg text-base transition ${
+            value === o.value ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          {o.icon}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function ToolbarButton({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
       {...props}
-      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm backdrop-blur transition hover:bg-white hover:text-slate-900 disabled:opacity-60"
+      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-surface/80 px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm backdrop-blur transition hover:bg-surface hover:text-slate-900 disabled:opacity-60"
     >
       {children}
     </button>

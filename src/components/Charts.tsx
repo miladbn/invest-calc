@@ -13,6 +13,7 @@ import {
 import type { MonthRecord } from '../lib/calculator';
 import { deflator } from '../lib/inflation';
 import { oneOf, usePersistentState } from '../hooks/usePersistentState';
+import { useTheme } from '../hooks/useTheme';
 import { formatAxis, formatCompact, formatNumber } from '../lib/format';
 
 export type Granularity = 'monthly' | 'yearly';
@@ -21,13 +22,27 @@ export type Granularity = 'monthly' | 'yearly';
 export const CHART_ANIMATE =
   typeof window === 'undefined' || !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-export const CHART_COLORS = {
-  invest: '#257de0',
-  profit: '#008a17',
-  grid: '#e7e7e7',
-  axis: '#c2c2c2',
-  tick: '#666666',
+/** Chart colours per theme (validated for colour-blind separation and contrast on each surface). */
+const CHART_THEMES = {
+  light: {
+    invest: '#257de0',
+    profit: '#008a17',
+    grid: '#e7e7e7',
+    axis: '#c2c2c2',
+    tick: '#666666',
+    series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'],
+  },
+  dark: {
+    invest: '#338ced',
+    profit: '#0aac23',
+    grid: '#2a3549',
+    axis: '#475569',
+    tick: '#9ca3af',
+    series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'],
+  },
 };
+export type ChartColors = (typeof CHART_THEMES)['light'];
+export const useChartColors = (): ChartColors => CHART_THEMES[useTheme()];
 
 interface Point {
   period: number;
@@ -78,6 +93,7 @@ interface Props {
 }
 
 export function Charts({ records, granularity, onGranularityChange, dateOf, yearOf, inflationPercent = 0, markers = [] }: Props) {
+  const CHART_COLORS = useChartColors();
   const [valueMode, setValueMode] = usePersistentState<'nominal' | 'real'>('chart-values', 'nominal', oneOf('nominal', 'real'));
   const [logScale, setLogScale] = usePersistentState('chart-log', false, (r) => (typeof r === 'boolean' ? r : null));
   const real = valueMode === 'real' && inflationPercent > 0;
@@ -135,8 +151,8 @@ export function Charts({ records, granularity, onGranularityChange, dateOf, year
           <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
             <Gradient id="g-units" color={CHART_COLORS.invest} />
             <CartesianGrid stroke={CHART_COLORS.grid} vertical={false} />
-            <XAxis {...xAxisProps(xTick, xTitle)} />
-            <YAxis {...yAxisProps((v) => formatCompact(v))} />
+            <XAxis {...xAxisProps(xTick, xTitle, CHART_COLORS)} />
+            <YAxis {...yAxisProps((v) => formatCompact(v), CHART_COLORS)} />
             <Tooltip content={(p) => <ChartTooltip {...p} unit="واحد" />} cursor={{ stroke: CHART_COLORS.axis }} />
             <Area
               type="monotone"
@@ -155,8 +171,8 @@ export function Charts({ records, granularity, onGranularityChange, dateOf, year
           <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
             <Gradient id="g-profit" color={CHART_COLORS.profit} />
             <CartesianGrid stroke={CHART_COLORS.grid} vertical={false} />
-            <XAxis {...xAxisProps(xTick, xTitle)} />
-            <YAxis {...yAxisProps(formatAxis)} />
+            <XAxis {...xAxisProps(xTick, xTitle, CHART_COLORS)} />
+            <YAxis {...yAxisProps(formatAxis, CHART_COLORS)} />
             <Tooltip content={(p) => <ChartTooltip {...p} unit="تومان" />} cursor={{ stroke: CHART_COLORS.axis }} />
             {markers.map((m, idx) => (
               <ReferenceLine
@@ -196,8 +212,8 @@ export function Charts({ records, granularity, onGranularityChange, dateOf, year
             <Gradient id="g-value" color={CHART_COLORS.profit} />
             <Gradient id="g-paid" color={CHART_COLORS.invest} strong />
             <CartesianGrid stroke={CHART_COLORS.grid} vertical={false} />
-            <XAxis {...xAxisProps(xTick, xTitle)} />
-            <YAxis {...yAxisProps(formatAxis)} {...(logScale ? { scale: 'log' as const, domain: ['auto', 'auto'] as const, allowDataOverflow: true } : {})} />
+            <XAxis {...xAxisProps(xTick, xTitle, CHART_COLORS)} />
+            <YAxis {...yAxisProps(formatAxis, CHART_COLORS)} {...(logScale ? { scale: 'log' as const, domain: ['auto', 'auto'] as const, allowDataOverflow: true } : {})} />
             <Tooltip content={(p) => <ChartTooltip {...p} unit="تومان" />} cursor={{ stroke: CHART_COLORS.axis }} />
             <Legend
               verticalAlign="top"
@@ -234,7 +250,7 @@ export function Charts({ records, granularity, onGranularityChange, dateOf, year
   );
 }
 
-export function xAxisProps(tick: (v: number) => string, title: string) {
+export function xAxisProps(tick: (v: number) => string, title: string, CHART_COLORS: ChartColors) {
   return {
     dataKey: 'period',
     tickFormatter: tick,
@@ -247,7 +263,7 @@ export function xAxisProps(tick: (v: number) => string, title: string) {
   };
 }
 
-export function yAxisProps(tick: (v: number) => string) {
+export function yAxisProps(tick: (v: number) => string, CHART_COLORS: ChartColors) {
   return {
     tickFormatter: tick,
     axisLine: false,
@@ -280,7 +296,7 @@ export function ChartTooltip({ active, payload, unit }: { active?: boolean; payl
   if (!active || !payload?.length) return null;
   const label = (payload[0].payload as { label?: string }).label;
   return (
-    <div dir="rtl" className="min-w-48 rounded-xl border border-slate-200 bg-white/95 px-3 py-2.5 text-xs shadow-lg backdrop-blur">
+    <div dir="rtl" className="min-w-48 rounded-xl border border-slate-200 bg-surface/95 px-3 py-2.5 text-xs shadow-lg backdrop-blur">
       <p className="mb-1.5 font-semibold text-slate-800">{label}</p>
       {payload.map((p) => (
         <div key={String(p.dataKey)} className="flex items-center justify-between gap-4 py-0.5">
@@ -313,7 +329,7 @@ export function ChartCard({
   action?: ReactNode;
 }) {
   return (
-    <figure className={`print-avoid-break print-shadow-none rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5 ${className}`}>
+    <figure className={`print-avoid-break print-shadow-none rounded-3xl border border-slate-200/80 bg-surface p-4 shadow-sm sm:p-5 ${className}`}>
       <figcaption className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <span>
           <h3 className="font-semibold text-slate-900">{title}</h3>
@@ -349,7 +365,7 @@ export function SegmentedControl<T extends string>({
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={`rounded-lg px-4 py-1.5 text-sm font-medium transition ${
-            value === o.value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+            value === o.value ? 'bg-surface text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
           }`}
         >
           {o.label}
