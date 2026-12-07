@@ -35,7 +35,7 @@ export function buildCsv(records: MonthRecord[], columns: ColumnDef[], dateOf?: 
 
 export function exportCsv(records: MonthRecord[], inputs: InvestmentInputs, dateOf?: (month: number) => string) {
   // BOM so Excel detects UTF-8 and shows Persian headers correctly
-  const blob = new Blob(['﻿', buildCsv(records, visibleColumns(inputs), dateOf)], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob([String.fromCharCode(0xfeff), buildCsv(records, visibleColumns(inputs), dateOf)], { type: 'text/csv;charset=utf-8' });
   download(blob, `${fileStamp(inputs)}.csv`);
 }
 
