@@ -1,0 +1,17 @@
+{
+  "name": "ماشین‌حساب هوشمند سرمایه‌گذاری و سود مرکب",
+  "short_name": "سود مرکب",
+  "description": "محاسبه رشد سرمایه، سود ماهانه و سرمایه‌گذاری مجدد سودها",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#2563eb",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

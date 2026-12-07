@@ -28,7 +28,7 @@ export function SettingsPanel({ draft, errors, inputs, onChange, onReset, onSave
   return (
     <section
       aria-labelledby="settings-title"
-      className="no-print rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6"
+      className="no-print rounded-3xl border border-slate-200/80 bg-surface p-5 shadow-sm sm:p-6"
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -50,7 +50,7 @@ export function SettingsPanel({ draft, errors, inputs, onChange, onReset, onSave
           <button
             type="button"
             onClick={onReset}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-surface px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
           >
             <IconReset className="text-base" />
             بازنشانی
@@ -170,7 +170,7 @@ export function Field({ label, suffix, value, error, hint, onChange, inputMode =
         {label}
       </label>
       <div
-        className={`flex items-center overflow-hidden rounded-xl border bg-white transition focus-within:ring-4 ${
+        className={`flex items-center overflow-hidden rounded-xl border bg-surface transition focus-within:ring-4 ${
           error
             ? 'border-rose-400 focus-within:ring-rose-100'
             : 'border-slate-200 focus-within:border-blue-500 focus-within:ring-blue-100'

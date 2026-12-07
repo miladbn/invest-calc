@@ -25,7 +25,7 @@ export function SaveDialog({ open, defaultName, onClose, onSave }: Props) {
       ref={ref}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="m-auto w-[min(92vw,420px)] rounded-3xl p-0 shadow-2xl backdrop:bg-slate-900/40 backdrop:backdrop-blur-sm"
+      className="m-auto w-[min(92vw,420px)] rounded-3xl bg-surface p-0 text-slate-900 shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm"
       dir="rtl"
     >
       <form

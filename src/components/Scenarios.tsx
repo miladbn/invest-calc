@@ -5,12 +5,11 @@ import { simulate, type InvestmentInputs, type SimulationSummary } from '../lib/
 import { formatAxis, formatCompact, formatCompactToman, formatNumber, formatDecimal } from '../lib/format';
 import type { SavedScenario } from '../lib/storage';
 import { parseNumber, LIMITS } from '../lib/inputs';
-import { CHART_ANIMATE, CHART_COLORS, ChartCard, ChartTooltip, SegmentedControl, xAxisProps, yAxisProps } from './Charts';
+import { CHART_ANIMATE, ChartCard, ChartTooltip, SegmentedControl, useChartColors, xAxisProps, yAxisProps } from './Charts';
 import { IconPlus, IconTrash, IconUpload, IconX } from './Icons';
 
-/** Categorical palette in fixed, CVD-validated order. */
-const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
-const MAX_COMPARE = SERIES.length;
+/** Up to 8 series: the categorical palette has 8 CVD-validated slots, used in fixed order. */
+const MAX_COMPARE = 8;
 
 type Metric = 'nextMonthlyProfit' | 'totalAssets' | 'totalUnits';
 const METRICS: { value: Metric; label: string; unit: string }[] = [
@@ -34,6 +33,7 @@ interface Props {
 }
 
 export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
+  const CHART_COLORS = useChartColors();
   const [amounts, setAmounts] = usePersistentState<number[]>(
     'compare-amounts',
     [2, 3, 5, 10],
@@ -57,8 +57,8 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
         return { key: `s-${id}`, name: s.name, inputs: s.inputs };
       }),
     ].slice(0, MAX_COMPARE);
-    return list.map((it, i) => ({ ...it, color: SERIES[i] }));
-  }, [amounts, validSelected, scenarios, current]);
+    return list.map((it, i) => ({ ...it, color: CHART_COLORS.series[i] }));
+  }, [amounts, validSelected, scenarios, current, CHART_COLORS]);
 
   const results = useMemo(
     () => items.map((it) => ({ item: it, result: simulate(it.inputs) })),
@@ -104,7 +104,7 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
       </div>
 
       <div className="no-print grid gap-4 lg:grid-cols-5">
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm lg:col-span-2">
+        <div className="rounded-3xl border border-slate-200/80 bg-surface p-5 shadow-sm lg:col-span-2">
           <h3 className="font-semibold text-slate-900">مقایسه مبالغ ماهانه</h3>
           <p className="mt-0.5 text-xs leading-6 text-slate-500">
             سایر پارامترها از تنظیمات فعلی گرفته می‌شوند ({formatNumber(current.depositMonths)} ماه واریز،{' '}
@@ -149,14 +149,14 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
             <button
               type="submit"
               disabled={slotsLeft <= 0}
-              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg bg-ink px-3 text-sm font-medium text-ink-contrast hover:opacity-90 disabled:opacity-40"
             >
               <IconPlus /> افزودن
             </button>
           </form>
         </div>
 
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm lg:col-span-3">
+        <div className="rounded-3xl border border-slate-200/80 bg-surface p-5 shadow-sm lg:col-span-3">
           <h3 className="font-semibold text-slate-900">سناریوهای ذخیره‌شده</h3>
           {scenarios.length === 0 ? (
             <p className="mt-3 rounded-2xl bg-slate-50 p-4 text-sm leading-7 text-slate-500">
@@ -219,8 +219,8 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
           <ChartCard title={`مقایسه ${metricInfo.label} سناریوها`} subtitle="مقدار در پایان هر سال" tall>
             <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
               <CartesianGrid stroke={CHART_COLORS.grid} vertical={false} />
-              <XAxis {...xAxisProps((v) => formatNumber(v), 'سال')} />
-              <YAxis {...yAxisProps(metric === 'totalUnits' ? (v) => formatCompact(v) : formatAxis)} />
+              <XAxis {...xAxisProps((v) => formatNumber(v), 'سال', CHART_COLORS)} />
+              <YAxis {...yAxisProps(metric === 'totalUnits' ? (v) => formatCompact(v) : formatAxis, CHART_COLORS)} />
               <Tooltip content={(p) => <ChartTooltip {...p} unit={metricInfo.unit} />} cursor={{ stroke: CHART_COLORS.axis }} />
               <Legend
                 verticalAlign="top"
@@ -246,7 +246,7 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
             </LineChart>
           </ChartCard>
 
-          <div className="print-shadow-none overflow-x-auto rounded-3xl border border-slate-200/80 bg-white shadow-sm">
+          <div className="print-shadow-none overflow-x-auto rounded-3xl border border-slate-200/80 bg-surface shadow-sm">
             <table className="tabular w-full min-w-[900px] text-sm">
               <thead className="bg-slate-50 text-xs text-slate-600">
                 <tr>

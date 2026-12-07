@@ -35,7 +35,7 @@ export function buildCsv(records: MonthRecord[], columns: ColumnDef[], dateOf?: 
 
 export function exportCsv(records: MonthRecord[], inputs: InvestmentInputs, dateOf?: (month: number) => string) {
   // BOM so Excel detects UTF-8 and shows Persian headers correctly
-  const blob = new Blob(['﻿', buildCsv(records, visibleColumns(inputs), dateOf)], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob([String.fromCharCode(0xfeff), buildCsv(records, visibleColumns(inputs), dateOf)], { type: 'text/csv;charset=utf-8' });
   download(blob, `${fileStamp(inputs)}.csv`);
 }
 
@@ -87,7 +87,7 @@ export async function buildWorkbook(
   // Summary sheet
   const ss = wb.addWorksheet('خلاصه', { views: [{ rightToLeft: true }] });
   ss.columns = [
-    { header: 'عنوان', key: 'k', width: 42 },
+    { header: 'عنوان', key: 'k', width: 48 },
     { header: 'مقدار', key: 'v', width: 26, style: { numFmt: '#,##0' } },
     { header: 'واحد', key: 'u', width: 12 },
   ];
@@ -100,7 +100,13 @@ export async function buildWorkbook(
     ['سود ماهانه هر واحد', inputs.profitPerUnit, 'تومان'],
     ['قیمت هر واحد', inputs.unitPrice, 'تومان'],
     null,
-    ['تعداد واریزی‌های اضافه', inputs.extraDeposits?.length ?? 0, 'مورد'],
+    ['افزایش سالانه واریز ماهانه', inputs.depositGrowthPercent ?? 0, 'درصد'],
+    ['تغییر سالانه قیمت واحد', inputs.unitPriceGrowthPercent ?? 0, 'درصد'],
+    ['تغییر سالانه سود هر واحد', inputs.profitGrowthPercent ?? 0, 'درصد'],
+    ['شروع برداشت ماهانه سود از ماه (۰ = هرگز)', inputs.payoutFromMonth ?? 0, 'ماه'],
+    ['تعداد واریزی‌های اضافه یک‌باره', inputs.extraDeposits?.length ?? 0, 'مورد'],
+    ['تعداد واریزهای دوره‌ای', inputs.recurringDeposits?.length ?? 0, 'مورد'],
+    ['تعداد برداشت‌ها', inputs.withdrawals?.length ?? 0, 'مورد'],
     null,
     ['کل سرمایه پرداخت‌شده', summary.totalContributed, 'تومان'],
     ['  از این مبلغ، واریزی‌های اضافه', summary.totalExtraContributed, 'تومان'],
@@ -112,6 +118,9 @@ export async function buildWorkbook(
     ['ذخیره سود باقی‌مانده', summary.profitReserve, 'تومان'],
     ['باقی‌مانده واریزی', summary.contributionRemainder, 'تومان'],
     ['مجموع سود تولیدشده در کل دوره', summary.totalProfitEarned, 'تومان'],
+    ['سود پرداخت‌شده به شما (دوره برداشت)', summary.totalPaidOut, 'تومان'],
+    ['برداشت‌های یک‌باره', summary.totalWithdrawn, 'تومان'],
+    ['واحدهای فروخته‌شده برای برداشت', summary.unitsSoldTotal, 'واحد'],
     ['مجموع دارایی مدل‌شده', summary.totalAssets, 'تومان'],
   ];
   for (const row of rows) {
@@ -119,7 +128,9 @@ export async function buildWorkbook(
     else ss.addRow({ k: row[0], v: toCell(row[1]), u: row[2] });
   }
   ss.addRow({});
-  ss.addRow({ k: 'این نتایج با فرض ثابت ماندن نرخ سود و قیمت واحد محاسبه شده‌اند و تضمین سود واقعی نیستند.' });
+  ss.addRow({
+    k: 'این نتایج بر اساس نرخ سود و قیمت واحد واردشده (و تغییرات سالانه تعیین‌شده) محاسبه شده‌اند و تضمین سود واقعی نیستند.',
+  });
 
   if (inputs.extraDeposits?.length) {
     const xs = wb.addWorksheet('واریزی‌های اضافه', { views: [{ rightToLeft: true }] });

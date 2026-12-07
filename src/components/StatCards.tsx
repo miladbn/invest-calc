@@ -41,7 +41,11 @@ export function StatCards({ summary, inputs, inflationPercent = 0 }: Props) {
         footer={
           [
             `${formatNumber(inputs.depositMonths)} ماه × ${formatDecimal(inputs.monthlyInvestmentMillion)} میلیون`,
-            inputs.depositGrowthPercent ? `با ${formatDecimal(inputs.depositGrowthPercent)}٪ افزایش سالانه` : '',
+            inputs.depositGrowthPercent === 100
+              ? 'با دو برابر شدن هر سال'
+              : inputs.depositGrowthPercent
+                ? `با ${formatDecimal(inputs.depositGrowthPercent)}٪ افزایش سالانه`
+                : '',
             summary.totalExtraContributed > 0n ? `+ ${formatCompactToman(summary.totalExtraContributed)} واریزی اضافه` : '',
           ]
             .filter(Boolean)
@@ -139,7 +143,7 @@ function StatCard({ tone, icon, title, value, format, unit, footer, compact = tr
   const t = toneStyles[tone];
   return (
     <article
-      className={`print-avoid-break print-shadow-none relative overflow-hidden rounded-3xl border bg-white p-5 shadow-sm before:absolute before:inset-y-5 before:right-0 before:w-1 before:rounded-l-full ${t.ring} ${
+      className={`print-avoid-break print-shadow-none relative overflow-hidden rounded-3xl border bg-surface p-5 shadow-sm before:absolute before:inset-y-5 before:right-0 before:w-1 before:rounded-l-full ${t.ring} ${
         highlight ? 'border-emerald-200 ring-1 ring-emerald-100' : 'border-slate-200/80'
       }`}
     >

@@ -9,11 +9,68 @@
   --color-profit-soft: #e7f6ea;
   --color-page: #f5f7fb;
   --color-surface: #ffffff;
+  --color-ink: #0f172a;
+  --color-ink-contrast: #ffffff;
+}
+
+/* `dark:` utilities follow the .dark class on <html> (set from the theme toggle). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Dark theme: re-map the palette variables Tailwind utilities read, so components
+ * need no dark: variants. Screen only — printing always uses the light palette.
+ */
+@media screen {
+  .dark {
+    color-scheme: dark;
+    --color-page: #0b1120;
+    --color-surface: #131c2e;
+    --color-ink: #e2e8f0;
+    --color-ink-contrast: #0b1120;
+
+    --color-slate-50: #182338;
+    --color-slate-100: #1f2b42;
+    --color-slate-200: #2c3a54;
+    --color-slate-300: #475569;
+    --color-slate-400: #6b7a90;
+    --color-slate-500: #94a3b8;
+    --color-slate-600: #aab6c8;
+    --color-slate-700: #c8d2df;
+    --color-slate-800: #e2e8f0;
+    --color-slate-900: #f1f5f9;
+
+    --color-blue-50: #12223f;
+    --color-blue-100: #1b3157;
+    --color-blue-200: #24467a;
+    --color-blue-700: #93c5fd;
+    --color-blue-800: #bfdbfe;
+
+    --color-emerald-50: #0e2a1c;
+    --color-emerald-100: #14382a;
+    --color-emerald-200: #1d5038;
+
+    --color-amber-50: #2a210c;
+    --color-amber-200: #5a4512;
+    --color-amber-700: #fbbf24;
+    --color-amber-800: #fcd34d;
+    --color-amber-900: #fde68a;
+
+    --color-rose-50: #2d1620;
+    --color-rose-100: #42202d;
+    --color-rose-600: #fb7185;
+    --color-rose-700: #fda4af;
+
+    --color-invest: #338ced;
+    --color-invest-soft: #12223f;
+    --color-profit: #0aac23;
+    --color-profit-ink: #53c556;
+    --color-profit-soft: #0e2a1c;
+  }
 }
 
 html {
   background: var(--color-page);
-  color: #0f172a;
+  color: var(--color-slate-900);
   -webkit-font-smoothing: antialiased;
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
-import { formatNumber } from '../lib/format';
+import { millionToToman, yearlySeries } from '../lib/calculator';
+import { formatCompact, formatNumber } from '../lib/format';
 import { parseNumber, type AdvancedDraft, type AdvancedKey } from '../lib/inputs';
 import { currentJalaliMonth, JALALI_MONTH_NAMES, JALALI_YEAR_RANGE, monthDate, type JalaliMonth } from '../lib/jalali';
 import { Field } from './SettingsPanel';
@@ -15,6 +16,20 @@ interface Props {
   onInflation: (percent: number) => void;
   open: boolean;
   onToggle: (open: boolean) => void;
+  /** Current regular deposit settings, for the yearly deposit preview. */
+  monthlyInvestmentMillion: number;
+  depositMonths: number;
+}
+
+const DOUBLING = 100;
+
+/** Regular monthly deposit for each deposit year, e.g. "سال ۱: ۲ میلیون · سال ۲: ۴ میلیون · …". */
+function depositSchedule(monthlyMillion: number, depositMonths: number, growthPercent: number): string {
+  const years = Math.ceil(depositMonths / 12);
+  const series = yearlySeries(millionToToman(monthlyMillion), growthPercent, years);
+  const label = (i: number) => `سال ${formatNumber(i + 1)}: ${formatCompact(series[i])}`;
+  if (years <= 5) return series.map((_, i) => label(i)).join(' · ');
+  return [0, 1, 2, 3].map(label).join(' · ') + ` · … · ${label(years - 1)}`;
 }
 
 const plain = (n: number) => n.toLocaleString('fa-IR', { useGrouping: false });
@@ -35,6 +50,8 @@ export function AdvancedSettings({
   onInflation,
   open,
   onToggle,
+  monthlyInvestmentMillion,
+  depositMonths,
 }: Props) {
   const id = useId();
   const activeCount =
@@ -42,6 +59,8 @@ export function AdvancedSettings({
     (inflationPercent > 0 ? 1 : 0);
 
   const payout = parseNumber(draft.payoutFromMonth);
+  const growthValue = parseNumber(draft.depositGrowthPercent);
+  const growth = Number.isFinite(growthValue) ? growthValue : 0;
   const payoutHint =
     Number.isInteger(payout) && payout >= 1 && payout <= totalMonths
       ? `از ${monthDate(startDate, payout)}`
@@ -89,8 +108,23 @@ export function AdvancedSettings({
               error={errors.depositGrowthPercent}
               onChange={(v) => onChange('depositGrowthPercent', v)}
               inputMode="decimal"
-              hint="مثلاً ۲۰ یعنی هر سال واریز ماهانه ۲۰٪ بیشتر می‌شود"
-            />
+              hint={growth === DOUBLING ? 'هر سال دو برابر سال قبل' : 'مثلاً ۲۰ یعنی هر سال واریز ماهانه ۲۰٪ بیشتر می‌شود'}
+            >
+              <label className="mb-2 flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={growth === DOUBLING}
+                  onChange={(e) => onChange('depositGrowthPercent', e.target.checked ? String(DOUBLING) : '0')}
+                  className="size-4 accent-blue-600"
+                />
+                هر سال واریز ماهانه دو برابر شود
+              </label>
+              {!errors.depositGrowthPercent && growth > 0 && depositMonths > 12 && (
+                <p className="mb-3 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs leading-6 text-blue-800">
+                  واریز ماهانه: {depositSchedule(monthlyInvestmentMillion, depositMonths, growth)}
+                </p>
+              )}
+            </Field>
             <Field
               label="تغییر سالانه قیمت واحد"
               suffix="٪ در سال"
