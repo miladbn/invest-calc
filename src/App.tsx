@@ -16,6 +16,8 @@ import {
 } from './lib/inputs';
 import { addMonths, currentJalaliMonth, isValidJalaliMonth, monthDate, type JalaliMonth } from './lib/jalali';
 import { visibleColumns } from './lib/columns';
+import { computeMilestones } from './lib/milestones';
+import { CHART_MILESTONES, Milestones } from './components/Milestones';
 import { formatNumber, formatToman } from './lib/format';
 import { exportCsv, exportExcel } from './lib/exporters';
 import { loadCurrentInputs, loadScenarios, newId, saveCurrentInputs, saveScenarios, type SavedScenario } from './lib/storage';
@@ -71,6 +73,14 @@ export default function App() {
   const { errors } = useMemo(() => validateDraft(draft), [draft]);
   const result = useMemo(() => simulate(inputs), [inputs]);
   const columns = useMemo(() => visibleColumns(inputs), [inputs]);
+  const milestones = useMemo(() => computeMilestones(result.records, inputs), [result, inputs]);
+  const chartMarkers = useMemo(
+    () =>
+      milestones
+        .filter((m) => CHART_MILESTONES.includes(m.kind))
+        .map((m) => ({ key: m.key, month: m.month, label: MARKER_LABELS[m.kind] ?? m.title })),
+    [milestones],
+  );
   const dateOf = useCallback((m: number) => monthDate(startDate, m), [startDate]);
   const yearOf = useCallback((m: number) => addMonths(startDate, m).year, [startDate]);
   const shortfalls = useMemo(
@@ -212,7 +222,9 @@ export default function App() {
 
         <StatCards summary={result.summary} inputs={inputs} inflationPercent={inflationPercent} />
 
-        <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} dateOf={dateOf} yearOf={yearOf} inflationPercent={inflationPercent} />
+        <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} dateOf={dateOf} yearOf={yearOf} inflationPercent={inflationPercent} markers={chartMarkers} />
+
+        <Milestones items={milestones} dateOf={dateOf} />
 
         <MonthlyTable
           records={result.records}
@@ -249,6 +261,13 @@ export default function App() {
     </div>
   );
 }
+
+const MARKER_LABELS: Record<string, string> = {
+  firstProfitUnit: 'اولین واحد از سود',
+  profitBeatsDeposit: 'سود > واریز',
+  unitsDoubled: 'دو برابر شدن واحدها',
+  payoutStart: 'شروع برداشت',
+};
 
 function ToolbarButton({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (

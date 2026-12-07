@@ -4,6 +4,7 @@ import {
   AreaChart,
   CartesianGrid,
   Legend,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -70,11 +71,13 @@ interface Props {
   yearOf?: (month: number) => number;
   /** Yearly inflation; when > 0 a "today's money" view is offered. */
   inflationPercent?: number;
+  /** Vertical markers (e.g. milestones) for the monthly-profit chart. */
+  markers?: { key: string; month: number; label: string }[];
   granularity: Granularity;
   onGranularityChange: (g: Granularity) => void;
 }
 
-export function Charts({ records, granularity, onGranularityChange, dateOf, yearOf, inflationPercent = 0 }: Props) {
+export function Charts({ records, granularity, onGranularityChange, dateOf, yearOf, inflationPercent = 0, markers = [] }: Props) {
   const [valueMode, setValueMode] = usePersistentState<'nominal' | 'real'>('chart-values', 'nominal', oneOf('nominal', 'real'));
   const [logScale, setLogScale] = usePersistentState('chart-log', false, (r) => (typeof r === 'boolean' ? r : null));
   const real = valueMode === 'real' && inflationPercent > 0;
@@ -155,6 +158,15 @@ export function Charts({ records, granularity, onGranularityChange, dateOf, year
             <XAxis {...xAxisProps(xTick, xTitle)} />
             <YAxis {...yAxisProps(formatAxis)} />
             <Tooltip content={(p) => <ChartTooltip {...p} unit="تومان" />} cursor={{ stroke: CHART_COLORS.axis }} />
+            {markers.map((m, idx) => (
+              <ReferenceLine
+                key={m.key}
+                x={granularity === 'monthly' ? m.month : Math.ceil(m.month / 12)}
+                stroke={CHART_COLORS.axis}
+                strokeDasharray="4 4"
+                label={{ value: m.label, position: 'insideTopLeft', fontSize: 10, fill: CHART_COLORS.tick, dy: idx * 13 }}
+              />
+            ))}
             <Area
               type="monotone"
               dataKey="monthlyProfit"
