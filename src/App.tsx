@@ -1,7 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { millionToToman, simulate, type ExtraDeposit, type InvestmentInputs } from './lib/calculator';
-import { DEFAULT_INPUTS, inputsToDraft, validateDraft, type InputDraft, type NumericInputKey } from './lib/inputs';
-import { formatNumber, formatToman } from './lib/format';
+import { millionToToman, simulate, type ExtraDeposit, type InvestmentInputs, type RecurringDeposit, type Withdrawal } from './lib/calculator';
+import {
+  advancedToDraft,
+  DEFAULT_ADVANCED,
+  DEFAULT_INPUTS,
+  inputsToDraft,
+  sanitizeAdvanced,
+  validateAdvanced,
+  validateDraft,
+  type AdvancedDraft,
+  type AdvancedKey,
+  type AdvancedSettings as AdvancedValues,
+  type InputDraft,
+  type NumericInputKey,
+} from './lib/inputs';
+import { addMonths, currentJalaliMonth, isValidJalaliMonth, monthDate, type JalaliMonth } from './lib/jalali';
+import { visibleColumns } from './lib/columns';
+import { computeMilestones } from './lib/milestones';
+import { CHART_MILESTONES, Milestones } from './components/Milestones';
+import { GoalCalculator } from './components/GoalCalculator';
+import { formatNumber, formatToman, formatDecimal } from './lib/format';
 import { exportCsv, exportExcel } from './lib/exporters';
 import { loadCurrentInputs, loadScenarios, newId, saveCurrentInputs, saveScenarios, type SavedScenario } from './lib/storage';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -10,21 +28,47 @@ import { Charts, type Granularity } from './components/Charts';
 import { MonthlyTable } from './components/MonthlyTable';
 import { Scenarios } from './components/Scenarios';
 import { SaveDialog } from './components/SaveDialog';
-import { ExtraDeposits, type ExtraDepositsHandle } from './components/ExtraDeposits';
-import { IconDownload, IconInfo, IconPrint } from './components/Icons';
+import { CashFlows, type CashFlowsHandle } from './components/CashFlows';
+import { AdvancedSettings } from './components/AdvancedSettings';
+import { IconDownload, IconInfo, IconLink, IconPrint } from './components/Icons';
+import { BackupPanel } from './components/BackupPanel';
+import { buildShareUrl, readShareHash } from './lib/share';
 import { oneOf, usePersistentState } from './hooks/usePersistentState';
 
 export default function App() {
-  const [initial] = useState<InvestmentInputs>(() => loadCurrentInputs() ?? DEFAULT_INPUTS);
+  // A shared link (#s=...) takes precedence over what is saved in this browser.
+  const [shared] = useState(() => readShareHash(window.location.hash));
+  const [initial] = useState<InvestmentInputs>(() => shared?.inputs ?? loadCurrentInputs() ?? DEFAULT_INPUTS);
   const [draft, setDraft] = useState<InputDraft>(() => inputsToDraft(initial));
-  /** The five numeric settings (last valid values). */
-  const [settings, setSettings] = useState<InvestmentInputs>(() => ({ ...initial, extraDeposits: undefined }));
+  /** The five core numeric settings (last valid values). */
+  const [settings, setSettings] = useState<InvestmentInputs>(() => validateDraft(inputsToDraft(initial)).inputs ?? DEFAULT_INPUTS);
   const [extras, setExtras] = useState<ExtraDeposit[]>(() => initial.extraDeposits ?? []);
-  const inputs = useMemo<InvestmentInputs>(
-    () => (extras.length ? { ...settings, extraDeposits: extras } : settings),
-    [settings, extras],
+  const [recurring, setRecurring] = useState<RecurringDeposit[]>(() => initial.recurringDeposits ?? []);
+  const [withdrawals, setWithdrawals] = useState<Withdrawal[]>(() => initial.withdrawals ?? []);
+
+  // Advanced settings: yearly changes and payout phase
+  const [advancedDraft, setAdvancedDraft] = useState<AdvancedDraft>(() => advancedToDraft(sanitizeAdvanced(initial)));
+  const advancedCheck = useMemo(() => validateAdvanced(advancedDraft, settings.totalYears * 12), [advancedDraft, settings.totalYears]);
+  const lastAdvanced = useRef<AdvancedValues>(sanitizeAdvanced(initial));
+  if (advancedCheck.value) lastAdvanced.current = advancedCheck.value;
+  const advanced = advancedCheck.value ?? lastAdvanced.current;
+  const [advancedOpen, setAdvancedOpen] = usePersistentState('advanced-open', false, (r) => (typeof r === 'boolean' ? r : null));
+
+  // Display settings: calendar start and inflation
+  const [startDate, setStartDate] = usePersistentState<JalaliMonth>('start-date', currentJalaliMonth(), (r) => (isValidJalaliMonth(r) ? r : null));
+  const [inflationPercent, setInflationPercent] = usePersistentState<number>('inflation', 0, (r) =>
+    typeof r === 'number' && r >= 0 && r <= 100 ? r : null,
   );
-  const extrasRef = useRef<ExtraDepositsHandle>(null);
+
+  const inputs = useMemo<InvestmentInputs>(() => {
+    const out: InvestmentInputs = { ...settings };
+    for (const key of Object.keys(advanced) as AdvancedKey[]) if (advanced[key]) out[key] = advanced[key];
+    if (extras.length) out.extraDeposits = extras;
+    if (recurring.length) out.recurringDeposits = recurring;
+    if (withdrawals.length) out.withdrawals = withdrawals;
+    return out;
+  }, [settings, advanced, extras, recurring, withdrawals]);
+  const cashFlowsRef = useRef<CashFlowsHandle>(null);
   const [granularity, setGranularity] = usePersistentState<Granularity>('granularity', 'yearly', oneOf('yearly', 'monthly'));
   const [scenarios, setScenarios] = useState<SavedScenario[]>(() => loadScenarios());
   const [saveOpen, setSaveOpen] = useState(false);
@@ -33,8 +77,42 @@ export default function App() {
 
   const { errors } = useMemo(() => validateDraft(draft), [draft]);
   const result = useMemo(() => simulate(inputs), [inputs]);
+  const columns = useMemo(() => visibleColumns(inputs), [inputs]);
+  const milestones = useMemo(() => computeMilestones(result.records, inputs), [result, inputs]);
+  const chartMarkers = useMemo(
+    () =>
+      milestones
+        .filter((m) => CHART_MILESTONES.includes(m.kind))
+        .map((m) => ({ key: m.key, month: m.month, label: MARKER_LABELS[m.kind] ?? m.title })),
+    [milestones],
+  );
+  const dateOf = useCallback((m: number) => monthDate(startDate, m), [startDate]);
+  const yearOf = useCallback((m: number) => addMonths(startDate, m).year, [startDate]);
+  const shortfalls = useMemo(
+    () => new Map(result.records.filter((r) => r.withdrawalShortfall > 0n).map((r) => [r.month, r.withdrawalShortfall])),
+    [result],
+  );
 
   useEffect(() => saveCurrentInputs(inputs), [inputs]);
+
+  // Apply the rest of a shared link once, then drop it from the address bar.
+  useEffect(() => {
+    if (!shared) return;
+    if (shared.startDate) setStartDate(shared.startDate);
+    setInflationPercent(shared.inflationPercent ?? 0);
+    setToast('سناریوی لینک اشتراکی بارگذاری شد');
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+  }, []);
+
+  const handleShare = async () => {
+    const url = buildShareUrl({ inputs, startDate, inflationPercent }, window.location.href);
+    try {
+      await navigator.clipboard.writeText(url);
+      setToast('لینک این سناریو کپی شد');
+    } catch {
+      window.prompt('این لینک را کپی کنید:', url);
+    }
+  };
   useEffect(() => saveScenarios(scenarios), [scenarios]);
   useEffect(() => {
     if (!toast) return;
@@ -52,12 +130,16 @@ export default function App() {
 
   const handleReset = () => {
     applyDraft(inputsToDraft(DEFAULT_INPUTS));
+    setAdvancedDraft(advancedToDraft(DEFAULT_ADVANCED));
     setToast('تنظیمات به مقادیر پیش‌فرض بازگشت');
   };
 
   const handleLoad = (s: SavedScenario) => {
     applyDraft(inputsToDraft(s.inputs));
+    setAdvancedDraft(advancedToDraft(sanitizeAdvanced(s.inputs)));
     setExtras(s.inputs.extraDeposits ?? []);
+    setRecurring(s.inputs.recurringDeposits ?? []);
+    setWithdrawals(s.inputs.withdrawals ?? []);
     setToast(`سناریوی «${s.name}» بارگذاری شد`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -71,7 +153,7 @@ export default function App() {
   const handleExcel = async () => {
     setExporting(true);
     try {
-      await exportExcel(result.records, result.summary, inputs);
+      await exportExcel(result.records, result.summary, inputs, dateOf);
     } catch (err) {
       console.error(err);
       setToast('خطا در ساخت فایل Excel');
@@ -80,8 +162,8 @@ export default function App() {
     }
   };
 
-  const hasErrors = Object.keys(errors).length > 0;
-  const defaultScenarioName = `${formatNumber(inputs.monthlyInvestmentMillion)} میلیون × ${formatNumber(inputs.depositMonths)} ماه — ${formatNumber(inputs.totalYears)} سال`;
+  const hasErrors = Object.keys(errors).length > 0 || !advancedCheck.value;
+  const defaultScenarioName = `${formatDecimal(inputs.monthlyInvestmentMillion)} میلیون × ${formatNumber(inputs.depositMonths)} ماه — ${formatNumber(inputs.totalYears)} سال`;
 
   return (
     <div className="min-h-screen">
@@ -106,11 +188,14 @@ export default function App() {
             <ToolbarButton onClick={handleExcel} disabled={exporting}>
               <IconDownload /> {exporting ? 'در حال ساخت…' : 'خروجی Excel'}
             </ToolbarButton>
-            <ToolbarButton onClick={() => exportCsv(result.records, inputs)}>
+            <ToolbarButton onClick={() => exportCsv(result.records, inputs, dateOf)}>
               <IconDownload /> خروجی CSV
             </ToolbarButton>
             <ToolbarButton onClick={() => window.print()}>
               <IconPrint /> چاپ گزارش
+            </ToolbarButton>
+            <ToolbarButton onClick={handleShare}>
+              <IconLink /> لینک اشتراکی
             </ToolbarButton>
           </div>
         </div>
@@ -126,16 +211,32 @@ export default function App() {
           onSave={() => setSaveOpen(true)}
         />
 
-        <ExtraDeposits
-          ref={extrasRef}
-          extras={extras}
+        <AdvancedSettings
+          draft={advancedDraft}
+          errors={advancedCheck.errors}
+          onChange={(key, value) => setAdvancedDraft((d) => ({ ...d, [key]: value }))}
+          totalMonths={settings.totalYears * 12}
+          startDate={startDate}
+          onStartDate={setStartDate}
+          inflationPercent={inflationPercent}
+          onInflation={setInflationPercent}
+          open={advancedOpen}
+          onToggle={setAdvancedOpen}
+        />
+
+        <CashFlows
+          ref={cashFlowsRef}
           totalMonths={inputs.totalYears * 12}
-          onAdd={(month, amountMillion) => {
-            setExtras((list) => [...list, { id: newId(), month, amountMillion }]);
-            setToast(`واریزی اضافه ${formatNumber(amountMillion)} میلیونی در ماه ${formatNumber(month)} ثبت شد`);
-          }}
-          onRemove={(id) => setExtras((list) => list.filter((e) => e.id !== id))}
-          onClearAll={() => setExtras([])}
+          startDate={startDate}
+          extras={extras}
+          recurring={recurring}
+          withdrawals={withdrawals}
+          shortfalls={shortfalls}
+          onExtrasChange={setExtras}
+          onRecurringChange={setRecurring}
+          onWithdrawalsChange={setWithdrawals}
+          newId={newId}
+          onNotify={setToast}
         />
 
         <PrintInputs inputs={inputs} />
@@ -146,14 +247,29 @@ export default function App() {
           </div>
         )}
 
-        <StatCards summary={result.summary} inputs={inputs} />
+        <StatCards summary={result.summary} inputs={inputs} inflationPercent={inflationPercent} />
 
-        <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} />
+        <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} dateOf={dateOf} yearOf={yearOf} inflationPercent={inflationPercent} markers={chartMarkers} />
+
+        <Milestones items={milestones} dateOf={dateOf} />
+
+        <GoalCalculator
+          inputs={inputs}
+          inflationPercent={inflationPercent}
+          dateOf={dateOf}
+          onApplyDeposit={(v) => {
+            handleChange('monthlyInvestmentMillion', String(v));
+            setToast(`واریز ماهانه روی ${formatDecimal(v)} میلیون تومان تنظیم شد`);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
 
         <MonthlyTable
           records={result.records}
           depositMonths={inputs.depositMonths}
-          onAddExtra={(month) => extrasRef.current?.startForMonth(month)}
+          columns={columns}
+          dateOf={dateOf}
+          onAddExtra={(month) => cashFlowsRef.current?.startForMonth(month)}
         />
 
         <Scenarios
@@ -162,6 +278,8 @@ export default function App() {
           onLoad={handleLoad}
           onDelete={(id) => setScenarios((list) => list.filter((s) => s.id !== id))}
         />
+
+        <BackupPanel onNotify={setToast} />
 
         <Disclaimer />
       </main>
@@ -183,6 +301,13 @@ export default function App() {
     </div>
   );
 }
+
+const MARKER_LABELS: Record<string, string> = {
+  firstProfitUnit: 'اولین واحد از سود',
+  profitBeatsDeposit: 'سود > واریز',
+  unitsDoubled: 'دو برابر شدن واحدها',
+  payoutStart: 'شروع برداشت',
+};
 
 function ToolbarButton({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (

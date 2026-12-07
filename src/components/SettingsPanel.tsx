@@ -147,7 +147,7 @@ export function SettingsPanel({ draft, errors, inputs, onChange, onReset, onSave
   );
 }
 
-interface FieldProps {
+export interface FieldProps {
   label: string;
   suffix: string;
   value: string;
@@ -160,7 +160,7 @@ interface FieldProps {
   children?: ReactNode;
 }
 
-function Field({ label, suffix, value, error, hint, onChange, inputMode = 'numeric', thousands, children }: FieldProps) {
+export function Field({ label, suffix, value, error, hint, onChange, inputMode = 'numeric', thousands, children }: FieldProps) {
   const id = useId();
   const n = parseNumber(value);
   const shown = thousands && Number.isFinite(n) && Number.isInteger(n) && n >= 0 ? n.toLocaleString('en-US') : value;

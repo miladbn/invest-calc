@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { numberArray, oneOf, stringArray, usePersistentState } from '../hooks/usePersistentState';
 import { CartesianGrid, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
 import { simulate, type InvestmentInputs, type SimulationSummary } from '../lib/calculator';
-import { formatAxis, formatCompact, formatCompactToman, formatNumber } from '../lib/format';
+import { formatAxis, formatCompact, formatCompactToman, formatNumber, formatDecimal } from '../lib/format';
 import type { SavedScenario } from '../lib/storage';
 import { parseNumber, LIMITS } from '../lib/inputs';
 import { CHART_ANIMATE, CHART_COLORS, ChartCard, ChartTooltip, SegmentedControl, xAxisProps, yAxisProps } from './Charts';
@@ -49,7 +49,7 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
     const list: Omit<CompareItem, 'color'>[] = [
       ...amounts.map((a) => ({
         key: `q-${a}`,
-        name: `${formatNumber(a)} میلیون ماهانه`,
+        name: `${formatDecimal(a)} میلیون ماهانه`,
         inputs: { ...current, monthlyInvestmentMillion: a, depositMonths: Math.min(current.depositMonths, current.totalYears * 12) },
       })),
       ...validSelected.map((id) => {
@@ -117,7 +117,7 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
               return (
                 <span key={a} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 py-1 pr-3 pl-1 text-sm text-slate-700">
                   <span className="size-2.5 rounded-full" style={{ background: color ?? '#cbd5e1' }} />
-                  {formatNumber(a)} میلیون
+                  {formatDecimal(a)} میلیون
                   <button
                     type="button"
                     onClick={() => setAmounts(amounts.filter((x) => x !== a))}
@@ -182,7 +182,7 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-slate-800">{s.name}</p>
                       <p className="text-xs text-slate-500">
-                        {formatNumber(s.inputs.monthlyInvestmentMillion)} میلیون × {formatNumber(s.inputs.depositMonths)} ماه ·{' '}
+                        {formatDecimal(s.inputs.monthlyInvestmentMillion)} میلیون × {formatNumber(s.inputs.depositMonths)} ماه ·{' '}
                         {formatNumber(s.inputs.totalYears)} سال · سود واحد {formatNumber(s.inputs.profitPerUnit)} · قیمت{' '}
                         {formatCompact(s.inputs.unitPrice)}
                         {!!s.inputs.extraDeposits?.length && ` · ${formatNumber(s.inputs.extraDeposits.length)} واریزی اضافه`}
@@ -282,7 +282,7 @@ function ComparisonRow({ item, summary }: { item: CompareItem; summary: Simulati
           {item.name}
         </span>
       </td>
-      <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">{formatNumber(item.inputs.monthlyInvestmentMillion)} م</td>
+      <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">{formatDecimal(item.inputs.monthlyInvestmentMillion)} م</td>
       <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">{formatNumber(item.inputs.depositMonths)} ماه</td>
       <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">{formatNumber(item.inputs.totalYears)} سال</td>
       <td className="whitespace-nowrap px-3 py-2.5 text-blue-700">{formatCompactToman(summary.totalContributed)}</td>

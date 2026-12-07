@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { millionToToman, simulate, type InvestmentInputs } from './calculator';
+import { applyGrowth, millionToToman, recurringMonths, simulate, yearlySeries, type InvestmentInputs } from './calculator';
 import {
   DEFAULT_INPUTS,
   inputsToDraft,
   normalizeNumericText,
   parseNumber,
+  advancedToDraft,
+  DEFAULT_ADVANCED,
+  sanitizeAdvanced,
   sanitizeExtraDeposits,
   sanitizeInputs,
+  sanitizeRecurringDeposits,
+  validateAdvanced,
   validateDraft,
   validateExtraDeposit,
+  validateRecurring,
 } from './inputs';
 
 const base: InvestmentInputs = { ...DEFAULT_INPUTS };
@@ -200,6 +206,145 @@ describe('extra one-time deposits', () => {
   });
 });
 
+describe('recurring deposits', () => {
+  it('expands start/interval/end into months', () => {
+    expect(recurringMonths({ id: 'r', amountMillion: 1, startMonth: 12, intervalMonths: 12 }, 48)).toEqual([12, 24, 36, 48]);
+    expect(recurringMonths({ id: 'r', amountMillion: 1, startMonth: 3, intervalMonths: 6, endMonth: 20 }, 360)).toEqual([3, 9, 15]);
+    expect(recurringMonths({ id: 'r', amountMillion: 1, startMonth: 400, intervalMonths: 1 }, 360)).toEqual([]);
+  });
+
+  it('adds a yearly bonus every 12 months', () => {
+    const { records, summary } = simulate({
+      ...base,
+      recurringDeposits: [{ id: 'bonus', amountMillion: 10, startMonth: 12, intervalMonths: 12 }],
+    });
+    expect(records[11].extraContribution).toBe(10_000_000n);
+    expect(records[12].extraContribution).toBe(0n);
+    expect(records[23].extraContribution).toBe(10_000_000n);
+    expect(summary.totalExtraContributed).toBe(300_000_000n);
+    expect(summary.totalContributed).toBe(360_000_000n);
+  });
+
+  it('stacks with a one-time extra in the same month', () => {
+    const { records } = simulate({
+      ...base,
+      extraDeposits: [{ id: 'x', month: 12, amountMillion: 1 }],
+      recurringDeposits: [{ id: 'r', amountMillion: 2, startMonth: 12, intervalMonths: 12 }],
+    });
+    expect(records[11].extraContribution).toBe(3_000_000n);
+  });
+});
+
+describe('yearly deposit increase', () => {
+  it('applyGrowth rounds to whole toman', () => {
+    expect(applyGrowth(2_000_000n, 20)).toBe(2_400_000n);
+    expect(applyGrowth(1_000_000n, 0)).toBe(1_000_000n);
+    expect(applyGrowth(1_000_001n, 50)).toBe(1_500_002n); // 1,500,001.5 → rounds up
+    expect(applyGrowth(1_000_000n, -10)).toBe(900_000n);
+    expect(yearlySeries(2_000_000n, 10, 3)).toEqual([2_000_000n, 2_200_000n, 2_420_000n]);
+  });
+
+  it('raises the regular deposit at the start of each year', () => {
+    const { records, summary } = simulate({ ...base, depositMonths: 36, depositGrowthPercent: 20 });
+    expect(records[11].regularContribution).toBe(2_000_000n);
+    expect(records[12].regularContribution).toBe(2_400_000n);
+    expect(records[24].regularContribution).toBe(2_880_000n);
+    expect(summary.totalContributed).toBe(12n * (2_000_000n + 2_400_000n + 2_880_000n));
+  });
+
+  it('0% growth gives the reference result', () => {
+    expect(simulate({ ...base, depositGrowthPercent: 0 }).summary.totalUnits).toBe(18_130n);
+  });
+});
+
+describe('unit price and profit changes', () => {
+  it('uses the new unit price from year 2 for purchases and valuation', () => {
+    const { records, summary } = simulate({ ...base, depositMonths: 24, unitPriceGrowthPercent: 25 });
+    expect(records[11].unitPrice).toBe(1_000_000n);
+    expect(records[12].unitPrice).toBe(1_250_000n);
+    // 2M + 0 remainder → 1 unit at 1.25M, 750k carried
+    expect(records[12].unitsFromContribution).toBe(1n);
+    expect(records[12].contributionRemainder).toBe(750_000n + records[11].contributionRemainder);
+    expect(summary.unitsValue).toBe(summary.totalUnits * records[359].unitPrice);
+  });
+
+  it('uses the new profit per unit from year 2', () => {
+    const { records } = simulate({ ...base, profitGrowthPercent: 10 });
+    expect(records[11].profitPerUnit).toBe(16_666n);
+    expect(records[12].profitPerUnit).toBe(18_333n); // 18,332.6 → 18,333
+    expect(records[12].monthlyProfit).toBe(records[12].activeUnits * 18_333n);
+    // next-month profit at the end of year 1 already uses year 2's rate
+    expect(records[11].nextMonthlyProfit).toBe(records[11].totalUnits * 18_333n);
+  });
+
+  it('a falling price buys more units', () => {
+    const up = simulate({ ...base, unitPriceGrowthPercent: 10 }).summary.totalUnits;
+    const down = simulate({ ...base, unitPriceGrowthPercent: -10 }).summary.totalUnits;
+    expect(down > 18_130n && up < 18_130n).toBe(true);
+  });
+
+  it('0% changes give the reference result', () => {
+    const s = simulate({ ...base, unitPriceGrowthPercent: 0, profitGrowthPercent: 0 }).summary;
+    expect([s.totalUnits, s.profitReserve, s.finalMonthlyProfit]).toEqual([18_130n, 743_808n, 302_154_580n]);
+  });
+});
+
+describe('payout phase', () => {
+  it('pays profit out from the chosen month instead of reinvesting', () => {
+    const plain = simulate(base).records;
+    const { records, summary } = simulate({ ...base, payoutFromMonth: 241 });
+    expect(records[239]).toMatchObject({ payout: 0n });
+    expect(records[240].payout).toBe(records[240].monthlyProfit);
+    expect(records[240].activeUnits).toBe(plain[240].activeUnits);
+    // units stop growing (reserve < price and no new profit), so later units stay flat
+    expect(records[359].totalUnits).toBe(records[240].totalUnits);
+    expect(summary.totalPaidOut).toBe(records.slice(240).reduce((a, r) => a + r.monthlyProfit, 0n));
+    expect(records[359].cumulativeCashOut).toBe(summary.totalPaidOut);
+  });
+
+  it('0 means never', () => {
+    expect(simulate({ ...base, payoutFromMonth: 0 }).summary.totalPaidOut).toBe(0n);
+  });
+});
+
+describe('withdrawals', () => {
+  const w = (month: number, amountMillion: number) => ({ id: `w${month}`, month, amountMillion });
+
+  it('takes from the profit reserve first', () => {
+    // month 1 reserve 33,332 → withdraw 0.02M = 20,000
+    const { records } = simulate({ ...base, withdrawals: [w(1, 0.02)] });
+    expect(records[0].withdrawal).toBe(20_000n);
+    expect(records[0].profitReserve).toBe(13_332n);
+    expect(records[0].unitsSold).toBe(0n);
+    expect(records[0].totalUnits).toBe(2n);
+  });
+
+  it('then sells units and keeps the change as cash', () => {
+    // month 1: 2 units, reserve 33,332 → withdraw 1.5M: 33,332 from reserve, then sell 2 units (2M), change 533,332
+    const { records } = simulate({ ...base, withdrawals: [w(1, 1.5)] });
+    const r = records[0];
+    expect(r.withdrawal).toBe(1_500_000n);
+    expect(r.unitsSold).toBe(2n);
+    expect(r.totalUnits).toBe(0n);
+    expect(r.profitReserve).toBe(2_000_000n - (1_500_000n - 33_332n));
+    expect(r.withdrawalShortfall).toBe(0n);
+    // sold units no longer earn next month
+    expect(r.nextMonthlyProfit).toBe(0n);
+  });
+
+  it('caps at what the portfolio holds and reports the shortfall', () => {
+    const { records, summary } = simulate({ ...base, withdrawals: [w(1, 10)] });
+    expect(records[0].withdrawal).toBe(2_033_332n);
+    expect(records[0].withdrawalShortfall).toBe(10_000_000n - 2_033_332n);
+    expect(summary.totalWithdrawn).toBe(2_033_332n);
+  });
+
+  it('money is conserved: assets + cash out = deposits + profit', () => {
+    const { summary } = simulate({ ...base, withdrawals: [w(100, 5), w(200, 50)], payoutFromMonth: 300 });
+    expect(summary.totalAssets + summary.totalPaidOut + summary.totalWithdrawn).toBe(summary.totalContributed + summary.totalProfitEarned);
+  });
+});
+
 describe('summary', () => {
   it('total assets = units value + both remainders', () => {
     const { summary } = simulate({ ...base, monthlyInvestmentMillion: 2.3 });
@@ -282,5 +427,73 @@ describe('extra deposit validation and storage', () => {
     const saved = JSON.parse(JSON.stringify({ ...DEFAULT_INPUTS, extraDeposits: [{ id: 'a', month: 2, amountMillion: 2 }] }));
     expect(sanitizeInputs(saved)?.extraDeposits).toEqual([{ id: 'a', month: 2, amountMillion: 2 }]);
     expect(sanitizeInputs(DEFAULT_INPUTS)?.extraDeposits).toBeUndefined();
+  });
+});
+
+describe('advanced settings validation', () => {
+  const d = advancedToDraft(DEFAULT_ADVANCED);
+  it('defaults are valid and empty means 0', () => {
+    expect(validateAdvanced(d, 360).value).toEqual(DEFAULT_ADVANCED);
+    expect(validateAdvanced({ ...d, depositGrowthPercent: '' }, 360).value?.depositGrowthPercent).toBe(0);
+  });
+  it('accepts valid values incl. negative price change', () => {
+    expect(validateAdvanced({ ...d, depositGrowthPercent: '۲۰', unitPriceGrowthPercent: '-10', payoutFromMonth: '241' }, 360).value).toEqual({
+      depositGrowthPercent: 20,
+      unitPriceGrowthPercent: -10,
+      profitGrowthPercent: 0,
+      payoutFromMonth: 241,
+    });
+  });
+  it('rejects out-of-range values', () => {
+    expect(validateAdvanced({ ...d, depositGrowthPercent: '-5' }, 360).errors.depositGrowthPercent).toBeTruthy();
+    expect(validateAdvanced({ ...d, unitPriceGrowthPercent: '-60' }, 360).errors.unitPriceGrowthPercent).toBeTruthy();
+    expect(validateAdvanced({ ...d, profitGrowthPercent: '1.234' }, 360).errors.profitGrowthPercent).toBeTruthy();
+    expect(validateAdvanced({ ...d, payoutFromMonth: '400' }, 360).errors.payoutFromMonth).toBeTruthy();
+  });
+  it('sanitizeAdvanced keeps good fields and drops bad ones', () => {
+    expect(sanitizeAdvanced({ depositGrowthPercent: 10, profitGrowthPercent: 'x', payoutFromMonth: 999 })).toEqual({
+      ...DEFAULT_ADVANCED,
+      depositGrowthPercent: 10,
+    });
+    expect(sanitizeAdvanced(null)).toEqual(DEFAULT_ADVANCED);
+  });
+});
+
+describe('recurring deposit validation', () => {
+  it('accepts a yearly bonus with and without an end month', () => {
+    expect(validateRecurring('10', '12', '12', '', 360).value).toEqual({ amountMillion: 10, startMonth: 12, intervalMonths: 12 });
+    expect(validateRecurring('1', '1', '3', '30', 360).value).toEqual({ amountMillion: 1, startMonth: 1, intervalMonths: 3, endMonth: 30 });
+  });
+  it('rejects bad values', () => {
+    expect(validateRecurring('0', '1', '1', '', 360).errors.amount).toBeTruthy();
+    expect(validateRecurring('1', '0', '1', '', 360).errors.start).toBeTruthy();
+    expect(validateRecurring('1', '1', '0', '', 360).errors.interval).toBeTruthy();
+    expect(validateRecurring('1', '10', '1', '5', 360).errors.end).toBeTruthy();
+  });
+  it('sanitises stored recurring deposits', () => {
+    const out = sanitizeRecurringDeposits([{ id: 'a', amountMillion: 5, startMonth: 12, intervalMonths: 12 }, { amountMillion: 5 }]);
+    expect(out).toEqual([{ id: 'a', amountMillion: 5, startMonth: 12, intervalMonths: 12 }]);
+  });
+});
+
+describe('sanitizeInputs with all features', () => {
+  it('round-trips every optional field and ignores unknown junk', () => {
+    const full: InvestmentInputs = {
+      ...DEFAULT_INPUTS,
+      depositGrowthPercent: 10,
+      unitPriceGrowthPercent: -5,
+      profitGrowthPercent: 3,
+      payoutFromMonth: 300,
+      extraDeposits: [{ id: 'x', month: 2, amountMillion: 2 }],
+      recurringDeposits: [{ id: 'r', amountMillion: 10, startMonth: 12, intervalMonths: 12 }],
+      withdrawals: [{ id: 'w', month: 100, amountMillion: 5 }],
+    };
+    expect(sanitizeInputs(JSON.parse(JSON.stringify({ ...full, junk: 1 })))).toEqual(full);
+  });
+  it('old saved data without the new fields still loads', () => {
+    expect(sanitizeInputs({ monthlyInvestmentMillion: 3, depositMonths: 30, totalYears: 30, profitPerUnit: 16666, unitPrice: 1000000 })).toEqual({
+      ...DEFAULT_INPUTS,
+      monthlyInvestmentMillion: 3,
+    });
   });
 });

@@ -1,4 +1,4 @@
-import type { MonthRecord } from './calculator';
+import type { InvestmentInputs, MonthRecord } from './calculator';
 
 export type ColumnKey =
   | 'month'
@@ -12,7 +12,12 @@ export type ColumnKey =
   | 'contributionRemainder'
   | 'profitReserve'
   | 'totalUnits'
-  | 'nextMonthlyProfit';
+  | 'nextMonthlyProfit'
+  | 'unitPrice'
+  | 'profitPerUnit'
+  | 'payout'
+  | 'withdrawal'
+  | 'unitsSold';
 
 export interface ColumnDef {
   key: ColumnKey;
@@ -36,6 +41,28 @@ export const COLUMNS: ColumnDef[] = [
   { key: 'totalUnits', label: 'کل واحدها', kind: 'units' },
   { key: 'nextMonthlyProfit', label: 'سود ماه بعد', kind: 'money', tone: 'profit' },
 ];
+
+/** Columns shown only when the matching feature is used. */
+const OPTIONAL_COLUMNS: { def: ColumnDef; when: (i: InvestmentInputs) => boolean; after: ColumnKey }[] = [
+  { def: { key: 'unitPrice', label: 'قیمت واحد', kind: 'money' }, when: (i) => !!i.unitPriceGrowthPercent, after: 'year' },
+  { def: { key: 'profitPerUnit', label: 'سود هر واحد', kind: 'money', tone: 'profit' }, when: (i) => !!i.profitGrowthPercent, after: 'year' },
+  { def: { key: 'payout', label: 'سود پرداختی به شما', kind: 'money', tone: 'profit' }, when: (i) => !!i.payoutFromMonth, after: 'unitsFromProfit' },
+  { def: { key: 'withdrawal', label: 'برداشت', kind: 'money' }, when: (i) => !!i.withdrawals?.length, after: 'unitsFromProfit' },
+  { def: { key: 'unitsSold', label: 'واحد فروخته‌شده', kind: 'units' }, when: (i) => !!i.withdrawals?.length, after: 'unitsFromProfit' },
+];
+
+/** The table/export columns for these inputs: the fixed columns plus any optional ones in use. */
+export function visibleColumns(inputs: InvestmentInputs): ColumnDef[] {
+  const out = [...COLUMNS];
+  for (const o of OPTIONAL_COLUMNS) {
+    if (!o.when(inputs)) continue;
+    const at = out.findIndex((c) => c.key === o.after);
+    let i = at + 1;
+    while (i < out.length && OPTIONAL_COLUMNS.some((x) => x.def.key === out[i].key)) i++;
+    out.splice(i, 0, o.def);
+  }
+  return out;
+}
 
 export function cellValue(r: MonthRecord, key: ColumnKey): bigint | number {
   return r[key];

@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react';
 import type { InvestmentInputs, SimulationSummary } from '../lib/calculator';
-import { formatCompactToman, formatNumber } from '../lib/format';
+import { formatCompactToman, formatNumber, formatDecimal } from '../lib/format';
+import { toReal } from '../lib/inflation';
 import { AnimatedNumber } from './AnimatedNumber';
 import { IconGem, IconLayers, IconPiggy, IconPie, IconTrend, IconWallet } from './Icons';
 
 interface Props {
   summary: SimulationSummary;
   inputs: InvestmentInputs;
+  /** Yearly inflation; when > 0, end-of-period amounts also show their value in today's money. */
+  inflationPercent?: number;
 }
 
 type Tone = 'invest' | 'profit' | 'neutral';
@@ -23,8 +26,9 @@ function ratio(a: bigint, b: bigint): string {
   return x.toLocaleString('fa-IR', { maximumFractionDigits: 1 });
 }
 
-export function StatCards({ summary, inputs }: Props) {
+export function StatCards({ summary, inputs, inflationPercent = 0 }: Props) {
   const money = (v: bigint | number) => formatNumber(v);
+  const real = (v: bigint, month = summary.months) => (inflationPercent > 0 ? toReal(v, month, inflationPercent) : undefined);
   return (
     <section aria-label="خلاصه نتایج" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <StatCard
@@ -35,9 +39,13 @@ export function StatCards({ summary, inputs }: Props) {
         format={money}
         unit="تومان"
         footer={
-          summary.totalExtraContributed > 0n
-            ? `${formatNumber(inputs.depositMonths)} ماه × ${formatNumber(inputs.monthlyInvestmentMillion)} میلیون + ${formatCompactToman(summary.totalExtraContributed)} واریزی اضافه`
-            : `${formatNumber(inputs.depositMonths)} ماه × ${formatNumber(inputs.monthlyInvestmentMillion)} میلیون تومان`
+          [
+            `${formatNumber(inputs.depositMonths)} ماه × ${formatDecimal(inputs.monthlyInvestmentMillion)} میلیون`,
+            inputs.depositGrowthPercent ? `با ${formatDecimal(inputs.depositGrowthPercent)}٪ افزایش سالانه` : '',
+            summary.totalExtraContributed > 0n ? `+ ${formatCompactToman(summary.totalExtraContributed)} واریزی اضافه` : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
         }
       />
       <StatCard
@@ -55,6 +63,7 @@ export function StatCards({ summary, inputs }: Props) {
         icon={<IconGem />}
         title="ارزش کل واحدهای خریداری‌شده"
         value={summary.unitsValue}
+        real={real(summary.unitsValue)}
         format={money}
         unit="تومان"
         footer={`${ratio(summary.unitsValue, summary.totalContributed)} برابر سرمایه پرداختی`}
@@ -64,6 +73,7 @@ export function StatCards({ summary, inputs }: Props) {
         icon={<IconTrend />}
         title="سود ماهانه در پایان دوره"
         value={summary.finalMonthlyProfit}
+        real={real(summary.finalMonthlyProfit, summary.months + 1)}
         format={money}
         unit="تومان در ماه"
         footer="درآمد ماهانه‌ای که واحدها از ماه بعد تولید می‌کنند"
@@ -89,10 +99,24 @@ export function StatCards({ summary, inputs }: Props) {
         icon={<IconPie />}
         title="مجموع دارایی مدل‌شده"
         value={summary.totalAssets}
+        real={real(summary.totalAssets)}
         format={money}
         unit="تومان"
         footer="ارزش واحدها + ذخیره سود + باقی‌مانده واریزی"
       />
+      {summary.totalPaidOut + summary.totalWithdrawn > 0n && (
+        <StatCard
+          tone="profit"
+          icon={<IconWallet />}
+          title="کل نقدینگی برداشت‌شده"
+          value={summary.totalPaidOut + summary.totalWithdrawn}
+          format={money}
+          unit="تومان"
+          footer={`سود پرداختی: ${formatCompactToman(summary.totalPaidOut)} · برداشت‌های یک‌باره: ${formatCompactToman(summary.totalWithdrawn)}${
+            summary.unitsSoldTotal > 0n ? ` · ${formatNumber(summary.unitsSoldTotal)} واحد فروخته شد` : ''
+          }`}
+        />
+      )}
     </section>
   );
 }
@@ -107,9 +131,11 @@ interface CardProps {
   footer: ReactNode;
   compact?: boolean;
   highlight?: boolean;
+  /** Value in today's money (inflation-adjusted), if inflation is set. */
+  real?: number;
 }
 
-function StatCard({ tone, icon, title, value, format, unit, footer, compact = true, highlight }: CardProps) {
+function StatCard({ tone, icon, title, value, format, unit, footer, compact = true, highlight, real }: CardProps) {
   const t = toneStyles[tone];
   return (
     <article
@@ -128,6 +154,11 @@ function StatCard({ tone, icon, title, value, format, unit, footer, compact = tr
       {compact && value >= 1_000_000n && (
         <p className={`mt-0.5 text-sm font-semibold ${tone === 'profit' ? 'text-profit-ink' : tone === 'invest' ? 'text-blue-700' : 'text-slate-700'}`}>
           ≈ {formatCompactToman(value)}
+        </p>
+      )}
+      {real !== undefined && (
+        <p className="mt-0.5 text-xs text-amber-700" title="با فرض نرخ تورم واردشده در تنظیمات پیشرفته">
+          به ارزش امروز: ≈ {formatCompactToman(real)}
         </p>
       )}
       <p className="mt-3 border-t border-slate-100 pt-3 text-xs leading-6 text-slate-500">{footer}</p>

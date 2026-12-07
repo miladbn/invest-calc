@@ -1,4 +1,4 @@
-import type { ExtraDeposit, InvestmentInputs } from './calculator';
+import type { ExtraDeposit, InvestmentInputs, RecurringDeposit, Withdrawal } from './calculator';
 
 export const DEFAULT_INPUTS: InvestmentInputs = {
   monthlyInvestmentMillion: 2,
@@ -15,7 +15,7 @@ export const LIMITS = {
 } as const;
 
 /** The five numeric settings typed into the settings form. */
-export type NumericInputKey = Exclude<keyof InvestmentInputs, 'extraDeposits'>;
+export type NumericInputKey = 'monthlyInvestmentMillion' | 'depositMonths' | 'totalYears' | 'profitPerUnit' | 'unitPrice';
 
 /** Raw text values as typed in the form (may contain Persian digits and separators). */
 export type InputDraft = Record<NumericInputKey, string>;
@@ -171,6 +171,130 @@ export function sanitizeExtraDeposits(raw: unknown): ExtraDeposit[] {
   return out;
 }
 
+// ---------- Advanced settings (yearly changes, payout phase) ----------
+
+export type AdvancedKey = 'depositGrowthPercent' | 'unitPriceGrowthPercent' | 'profitGrowthPercent' | 'payoutFromMonth';
+export type AdvancedSettings = Record<AdvancedKey, number>;
+export type AdvancedDraft = Record<AdvancedKey, string>;
+
+export const DEFAULT_ADVANCED: AdvancedSettings = {
+  depositGrowthPercent: 0,
+  unitPriceGrowthPercent: 0,
+  profitGrowthPercent: 0,
+  payoutFromMonth: 0,
+};
+
+export const PERCENT_LIMITS: Record<Exclude<AdvancedKey, 'payoutFromMonth'>, { min: number; max: number }> = {
+  depositGrowthPercent: { min: 0, max: 100 },
+  unitPriceGrowthPercent: { min: -50, max: 100 },
+  profitGrowthPercent: { min: -50, max: 100 },
+};
+
+export function advancedToDraft(a: AdvancedSettings): AdvancedDraft {
+  return {
+    depositGrowthPercent: String(a.depositGrowthPercent),
+    unitPriceGrowthPercent: String(a.unitPriceGrowthPercent),
+    profitGrowthPercent: String(a.profitGrowthPercent),
+    payoutFromMonth: String(a.payoutFromMonth),
+  };
+}
+
+/** Empty fields count as 0. payoutFromMonth 0 means "never". */
+export function validateAdvanced(draft: AdvancedDraft, totalMonths: number): { value: AdvancedSettings | null; errors: Partial<Record<AdvancedKey, string>> } {
+  const errors: Partial<Record<AdvancedKey, string>> = {};
+  const value = { ...DEFAULT_ADVANCED };
+  for (const key of Object.keys(PERCENT_LIMITS) as (keyof typeof PERCENT_LIMITS)[]) {
+    const text = draft[key].trim();
+    if (text === '') continue;
+    const n = parseNumber(text);
+    const { min, max } = PERCENT_LIMITS[key];
+    if (Number.isNaN(n)) errors[key] = 'یک عدد معتبر وارد کنید';
+    else if (n < min || n > max) errors[key] = `بین ${fa(min)} تا ${fa(max)} درصد`;
+    else if (Math.abs(n * 100 - Math.round(n * 100)) > 1e-9) errors[key] = 'حداکثر ۲ رقم اعشار';
+    else value[key] = n;
+  }
+  const pt = draft.payoutFromMonth.trim();
+  if (pt !== '') {
+    const n = parseNumber(pt);
+    if (!Number.isInteger(n)) errors.payoutFromMonth = 'شماره ماه باید عدد صحیح باشد';
+    else if (n < 0 || n > totalMonths) errors.payoutFromMonth = `بین ۰ (هرگز) تا ${fa(totalMonths)}`;
+    else value.payoutFromMonth = n;
+  }
+  return Object.keys(errors).length ? { value: null, errors } : { value, errors };
+}
+
+/** Pulls valid advanced settings out of stored data, falling back to defaults per field. */
+export function sanitizeAdvanced(raw: unknown): AdvancedSettings {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const out = { ...DEFAULT_ADVANCED };
+  for (const key of Object.keys(DEFAULT_ADVANCED) as AdvancedKey[]) {
+    const draft = advancedToDraft(DEFAULT_ADVANCED);
+    draft[key] = r[key] === undefined ? '' : String(r[key]);
+    const v = validateAdvanced(draft, LIMITS.totalYears.max * 12).value;
+    if (v) out[key] = v[key];
+  }
+  return out;
+}
+
+// ---------- Recurring deposits and withdrawals ----------
+
+export function validateRecurring(
+  amountText: string,
+  startText: string,
+  intervalText: string,
+  endText: string,
+  totalMonths: number,
+): { value: Omit<RecurringDeposit, 'id'> | null; errors: { amount?: string; start?: string; interval?: string; end?: string } } {
+  const base = validateExtraDeposit(startText, amountText, totalMonths);
+  const errors: { amount?: string; start?: string; interval?: string; end?: string } = {
+    amount: base.errors.amount,
+    start: base.errors.month,
+  };
+  const interval = parseNumber(intervalText);
+  if (intervalText.trim() === '') errors.interval = 'فاصله را وارد کنید';
+  else if (!Number.isInteger(interval) || interval < 1 || interval > 120) errors.interval = 'عدد صحیح بین ۱ تا ۱۲۰ ماه';
+  let end: number | undefined;
+  if (endText.trim() !== '') {
+    end = parseNumber(endText);
+    if (!Number.isInteger(end)) errors.end = 'شماره ماه باید عدد صحیح باشد';
+    else if (base.value && end < base.value.month) errors.end = 'نباید قبل از ماه شروع باشد';
+    else if (end > LIMITS.totalYears.max * 12) errors.end = `حداکثر ${fa(LIMITS.totalYears.max * 12)}`;
+  }
+  for (const k of Object.keys(errors) as (keyof typeof errors)[]) if (!errors[k]) delete errors[k];
+  if (Object.keys(errors).length || !base.value) return { value: null, errors };
+  return {
+    value: {
+      amountMillion: base.value.amountMillion,
+      startMonth: base.value.month,
+      intervalMonths: interval,
+      ...(end !== undefined ? { endMonth: end } : {}),
+    },
+    errors,
+  };
+}
+
+export function sanitizeRecurringDeposits(raw: unknown): RecurringDeposit[] {
+  if (!Array.isArray(raw)) return [];
+  const out: RecurringDeposit[] = [];
+  for (const item of raw.slice(0, 50)) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const { value } = validateRecurring(
+      String(r.amountMillion ?? ''),
+      String(r.startMonth ?? ''),
+      String(r.intervalMonths ?? ''),
+      r.endMonth === undefined || r.endMonth === null ? '' : String(r.endMonth),
+      LIMITS.totalYears.max * 12,
+    );
+    if (value) out.push({ id: typeof r.id === 'string' && r.id ? r.id : `r-${out.length}`, ...value });
+  }
+  return out;
+}
+
+/** Withdrawals have the same shape and rules as one-time extra deposits. */
+export const validateWithdrawal = validateExtraDeposit;
+export const sanitizeWithdrawals = (raw: unknown): Withdrawal[] => sanitizeExtraDeposits(raw);
+
 /** Sanitises inputs loaded from storage; returns null if they are not valid. */
 export function sanitizeInputs(raw: unknown): InvestmentInputs | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -187,8 +311,15 @@ export function sanitizeInputs(raw: unknown): InvestmentInputs | null {
     if (typeof r[k] !== 'number' && typeof r[k] !== 'string') return null;
     draft[k] = String(r[k]);
   }
-  const inputs = validateDraft(draft).inputs;
+  const inputs: InvestmentInputs | null = validateDraft(draft).inputs;
   if (!inputs) return null;
+  const advanced = sanitizeAdvanced(r);
+  for (const key of Object.keys(advanced) as AdvancedKey[]) if (advanced[key]) inputs[key] = advanced[key];
   const extraDeposits = sanitizeExtraDeposits(r.extraDeposits);
-  return extraDeposits.length ? { ...inputs, extraDeposits } : inputs;
+  const recurringDeposits = sanitizeRecurringDeposits(r.recurringDeposits);
+  const withdrawals = sanitizeWithdrawals(r.withdrawals);
+  if (extraDeposits.length) inputs.extraDeposits = extraDeposits;
+  if (recurringDeposits.length) inputs.recurringDeposits = recurringDeposits;
+  if (withdrawals.length) inputs.withdrawals = withdrawals;
+  return inputs;
 }
