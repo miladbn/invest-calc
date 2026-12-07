@@ -15,6 +15,8 @@ interface Props {
   columns?: ColumnDef[];
   /** Calendar label for a simulation month, e.g. "مهر ۱۴۱۲". */
   dateOf?: (month: number) => string;
+  /** Opens the month detail (daily income) view. */
+  onSelectMonth?: (month: number) => void;
 }
 
 type RowFilter = 'all' | 'deposit' | 'extra' | 'profitPurchase' | 'noDeposit';
@@ -29,7 +31,7 @@ const ROW_FILTERS: { value: RowFilter; label: string }[] = [
 
 const SUM_KEYS: ColumnKey[] = ['contribution', 'extraContribution', 'unitsFromContribution', 'monthlyProfit', 'unitsFromProfit'];
 
-export function MonthlyTable({ records, depositMonths, onAddExtra, columns = COLUMNS, dateOf }: Props) {
+export function MonthlyTable({ records, depositMonths, onAddExtra, columns = COLUMNS, dateOf, onSelectMonth }: Props) {
   const totalYears = records.length ? records[records.length - 1].year : 0;
   const [year, setYear] = usePersistentState<number | 'all'>('table-year', 'all', (raw) =>
     raw === 'all' || (typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= 30) ? (raw as number | 'all') : null,
@@ -203,7 +205,20 @@ export function MonthlyTable({ records, depositMonths, onAddExtra, columns = COL
             {rows.map((r) => (
               <tr
                 key={r.month}
-                className={`group transition-colors hover:bg-blue-50/60 ${r.extraContribution > 0n ? 'bg-blue-50/40' : ''} ${r.month === depositMonths ? 'shadow-[inset_0_-2px_0_#93c5fd]' : ''} ${
+                onClick={onSelectMonth ? () => onSelectMonth(r.month) : undefined}
+                onKeyDown={
+                  onSelectMonth
+                    ? (e) => {
+                        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          onSelectMonth(r.month);
+                        }
+                      }
+                    : undefined
+                }
+                tabIndex={onSelectMonth ? 0 : undefined}
+                title={onSelectMonth ? 'نمایش جزئیات و درآمد روزانه این ماه' : undefined}
+                className={`group transition-colors hover:bg-blue-50/60 focus-visible:bg-blue-50 focus-visible:outline-none ${onSelectMonth ? 'cursor-pointer' : ''} ${r.extraContribution > 0n ? 'bg-blue-50/40' : ''} ${r.month === depositMonths ? 'shadow-[inset_0_-2px_0_#93c5fd]' : ''} ${
                   r.monthOfYear === 12 ? '[&>td]:border-b-slate-200' : ''
                 }`}
               >
@@ -229,7 +244,10 @@ export function MonthlyTable({ records, depositMonths, onAddExtra, columns = COL
                           {formatNumber(v)}
                           <button
                             type="button"
-                            onClick={() => onAddExtra(r.month)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAddExtra(r.month);
+                            }}
                             title={`واریزی اضافه در ماه ${r.month}`}
                             aria-label={`افزودن واریزی اضافه در ماه ${r.month}`}
                             className="no-print grid size-6 place-items-center rounded-md text-blue-600 opacity-0 ring-1 ring-blue-200 transition group-hover:opacity-100 hover:bg-blue-600 hover:text-white focus-visible:opacity-100"
@@ -272,7 +290,7 @@ export function MonthlyTable({ records, depositMonths, onAddExtra, columns = COL
         </table>
       </div>
       <p className="px-5 py-3 text-xs text-slate-500 sm:px-6">
-        خط آبی زیر ردیف، آخرین ماه واریز را نشان می‌دهد. واحدهای خریداری‌شده از سود از ماه بعد در محاسبه سود شرکت می‌کنند.
+        برای دیدن جزئیات و درآمد روزانه، روی هر ماه کلیک کنید. خط آبی زیر ردیف، آخرین ماه واریز را نشان می‌دهد. واحدهای خریداری‌شده از سود از ماه بعد در محاسبه سود شرکت می‌کنند.
       </p>
     </section>
   );

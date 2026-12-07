@@ -19,6 +19,7 @@ import { visibleColumns } from './lib/columns';
 import { computeMilestones } from './lib/milestones';
 import { CHART_MILESTONES, Milestones } from './components/Milestones';
 import { GoalCalculator } from './components/GoalCalculator';
+import { MonthDetail } from './components/MonthDetail';
 import { formatNumber, formatToman, formatDecimal } from './lib/format';
 import { exportCsv, exportExcel } from './lib/exporters';
 import { loadCurrentInputs, loadScenarios, newId, saveCurrentInputs, saveScenarios, type SavedScenario } from './lib/storage';
@@ -76,6 +77,7 @@ export default function App() {
   const [granularity, setGranularity] = usePersistentState<Granularity>('granularity', 'yearly', oneOf('yearly', 'monthly'));
   const [scenarios, setScenarios] = useState<SavedScenario[]>(() => loadScenarios());
   const [saveOpen, setSaveOpen] = useState(false);
+  const [detailMonth, setDetailMonth] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -279,6 +281,7 @@ export default function App() {
           depositMonths={inputs.depositMonths}
           columns={columns}
           dateOf={dateOf}
+          onSelectMonth={setDetailMonth}
           onAddExtra={(month) => cashFlowsRef.current?.startForMonth(month)}
         />
 
@@ -299,6 +302,14 @@ export default function App() {
       <footer className="no-print border-t border-slate-200 py-6 text-center text-xs text-slate-500">
         همه محاسبات در مرورگر شما انجام می‌شود و هیچ داده‌ای به سرور ارسال نمی‌شود.
       </footer>
+
+      <MonthDetail
+        month={detailMonth !== null && detailMonth <= result.records.length ? detailMonth : null}
+        records={result.records}
+        startDate={startDate}
+        onNavigate={setDetailMonth}
+        onClose={() => setDetailMonth(null)}
+      />
 
       <SaveDialog open={saveOpen} defaultName={defaultScenarioName} onClose={() => setSaveOpen(false)} onSave={handleSave} />
 
