@@ -34,7 +34,11 @@ export function StatCards({ summary, inputs }: Props) {
         value={summary.totalContributed}
         format={money}
         unit="تومان"
-        footer={`${formatNumber(inputs.depositMonths)} ماه × ${formatNumber(inputs.monthlyInvestmentMillion)} میلیون تومان`}
+        footer={
+          summary.totalExtraContributed > 0n
+            ? `${formatNumber(inputs.depositMonths)} ماه × ${formatNumber(inputs.monthlyInvestmentMillion)} میلیون + ${formatCompactToman(summary.totalExtraContributed)} واریزی اضافه`
+            : `${formatNumber(inputs.depositMonths)} ماه × ${formatNumber(inputs.monthlyInvestmentMillion)} میلیون تومان`
+        }
       />
       <StatCard
         tone="invest"

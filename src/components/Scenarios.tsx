@@ -103,7 +103,8 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
           <h3 className="font-semibold text-slate-900">مقایسه مبالغ ماهانه</h3>
           <p className="mt-0.5 text-xs leading-6 text-slate-500">
             سایر پارامترها از تنظیمات فعلی گرفته می‌شوند ({formatNumber(current.depositMonths)} ماه واریز،{' '}
-            {formatNumber(current.totalYears)} سال).
+            {formatNumber(current.totalYears)} سال
+            {!!current.extraDeposits?.length && `، همراه با ${formatNumber(current.extraDeposits.length)} واریزی اضافه`}).
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {amounts.map((a) => {
@@ -179,6 +180,7 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
                         {formatNumber(s.inputs.monthlyInvestmentMillion)} میلیون × {formatNumber(s.inputs.depositMonths)} ماه ·{' '}
                         {formatNumber(s.inputs.totalYears)} سال · سود واحد {formatNumber(s.inputs.profitPerUnit)} · قیمت{' '}
                         {formatCompact(s.inputs.unitPrice)}
+                        {!!s.inputs.extraDeposits?.length && ` · ${formatNumber(s.inputs.extraDeposits.length)} واریزی اضافه`}
                       </p>
                     </div>
                     <button

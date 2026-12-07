@@ -4,6 +4,7 @@ export type ColumnKey =
   | 'month'
   | 'year'
   | 'contribution'
+  | 'extraContribution'
   | 'unitsFromContribution'
   | 'activeUnits'
   | 'monthlyProfit'
@@ -25,6 +26,7 @@ export const COLUMNS: ColumnDef[] = [
   { key: 'month', label: 'ماه', kind: 'index' },
   { key: 'year', label: 'سال', kind: 'index' },
   { key: 'contribution', label: 'واریزی ماه', kind: 'money', tone: 'invest' },
+  { key: 'extraContribution', label: 'واریزی اضافه', kind: 'money', tone: 'invest' },
   { key: 'unitsFromContribution', label: 'واحد خریداری‌شده از واریزی', kind: 'units', tone: 'invest' },
   { key: 'activeUnits', label: 'واحدهای فعال', kind: 'units' },
   { key: 'monthlyProfit', label: 'سود همان ماه', kind: 'money', tone: 'profit' },

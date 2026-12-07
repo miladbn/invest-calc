@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { millionToToman, simulate, type InvestmentInputs } from './lib/calculator';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { millionToToman, simulate, type ExtraDeposit, type InvestmentInputs } from './lib/calculator';
 import { DEFAULT_INPUTS, inputsToDraft, validateDraft, type InputDraft, type NumericInputKey } from './lib/inputs';
 import { formatNumber, formatToman } from './lib/format';
 import { exportCsv, exportExcel } from './lib/exporters';
@@ -10,12 +10,20 @@ import { Charts, type Granularity } from './components/Charts';
 import { MonthlyTable } from './components/MonthlyTable';
 import { Scenarios } from './components/Scenarios';
 import { SaveDialog } from './components/SaveDialog';
+import { ExtraDeposits, type ExtraDepositsHandle } from './components/ExtraDeposits';
 import { IconDownload, IconInfo, IconPrint } from './components/Icons';
 
 export default function App() {
   const [initial] = useState<InvestmentInputs>(() => loadCurrentInputs() ?? DEFAULT_INPUTS);
   const [draft, setDraft] = useState<InputDraft>(() => inputsToDraft(initial));
-  const [inputs, setInputs] = useState<InvestmentInputs>(initial);
+  /** The five numeric settings (last valid values). */
+  const [settings, setSettings] = useState<InvestmentInputs>(() => ({ ...initial, extraDeposits: undefined }));
+  const [extras, setExtras] = useState<ExtraDeposit[]>(() => initial.extraDeposits ?? []);
+  const inputs = useMemo<InvestmentInputs>(
+    () => (extras.length ? { ...settings, extraDeposits: extras } : settings),
+    [settings, extras],
+  );
+  const extrasRef = useRef<ExtraDepositsHandle>(null);
   const [granularity, setGranularity] = useState<Granularity>('yearly');
   const [scenarios, setScenarios] = useState<SavedScenario[]>(() => loadScenarios());
   const [saveOpen, setSaveOpen] = useState(false);
@@ -36,7 +44,7 @@ export default function App() {
   const applyDraft = useCallback((next: InputDraft) => {
     setDraft(next);
     const v = validateDraft(next);
-    if (v.inputs) setInputs(v.inputs);
+    if (v.inputs) setSettings(v.inputs);
   }, []);
 
   const handleChange = (key: NumericInputKey, value: string) => applyDraft({ ...draft, [key]: value });
@@ -48,6 +56,7 @@ export default function App() {
 
   const handleLoad = (s: SavedScenario) => {
     applyDraft(inputsToDraft(s.inputs));
+    setExtras(s.inputs.extraDeposits ?? []);
     setToast(`سناریوی «${s.name}» بارگذاری شد`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -112,6 +121,18 @@ export default function App() {
           onSave={() => setSaveOpen(true)}
         />
 
+        <ExtraDeposits
+          ref={extrasRef}
+          extras={extras}
+          totalMonths={inputs.totalYears * 12}
+          onAdd={(month, amountMillion) => {
+            setExtras((list) => [...list, { id: newId(), month, amountMillion }]);
+            setToast(`واریزی اضافه ${formatNumber(amountMillion)} میلیونی در ماه ${formatNumber(month)} ثبت شد`);
+          }}
+          onRemove={(id) => setExtras((list) => list.filter((e) => e.id !== id))}
+          onClearAll={() => setExtras([])}
+        />
+
         <PrintInputs inputs={inputs} />
 
         {hasErrors && (
@@ -124,7 +145,11 @@ export default function App() {
 
         <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} />
 
-        <MonthlyTable records={result.records} depositMonths={inputs.depositMonths} />
+        <MonthlyTable
+          records={result.records}
+          depositMonths={inputs.depositMonths}
+          onAddExtra={(month) => extrasRef.current?.startForMonth(month)}
+        />
 
         <Scenarios
           current={inputs}
