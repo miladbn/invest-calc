@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Vazirmatn Variable", Vazirmatn, Tahoma, system-ui, sans-serif;
+  --color-invest: #257de0;
+  --color-invest-soft: #eaf2fd;
+  --color-profit: #008a17;
+  --color-profit-ink: #006c10;
+  --color-profit-soft: #e7f6ea;
+  --color-page: #f5f7fb;
+}
+
+html {
+  background: var(--color-page);
+  color: #0f172a;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  font-feature-settings: "ss01";
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Recharts: remove focus outline box around the svg on click */
+.recharts-wrapper:focus,
+.recharts-surface:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  html,
+  body {
+    background: #fff;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block;
+  }
+  .print-avoid-break {
+    break-inside: avoid;
+  }
+  .print-table-scroll {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .print-shadow-none {
+    box-shadow: none !important;
+  }
+  thead {
+    display: table-header-group;
+  }
+  tr {
+    break-inside: avoid;
+  }
+}

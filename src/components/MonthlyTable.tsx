@@ -1,0 +1,228 @@
+import { useMemo, useState } from 'react';
+import type { MonthRecord } from '../lib/calculator';
+import { COLUMNS, cellValue, type ColumnKey } from '../lib/columns';
+import { formatNumber } from '../lib/format';
+import { normalizeNumericText } from '../lib/inputs';
+import { IconChevron, IconSearch, IconSort } from './Icons';
+
+interface Props {
+  records: MonthRecord[];
+  depositMonths: number;
+}
+
+type RowFilter = 'all' | 'deposit' | 'profitPurchase' | 'noDeposit';
+
+const ROW_FILTERS: { value: RowFilter; label: string }[] = [
+  { value: 'all', label: 'همه ماه‌ها' },
+  { value: 'deposit', label: 'ماه‌های واریز' },
+  { value: 'noDeposit', label: 'پس از توقف واریز' },
+  { value: 'profitPurchase', label: 'خرید واحد از سود' },
+];
+
+const SUM_KEYS: ColumnKey[] = ['contribution', 'unitsFromContribution', 'monthlyProfit', 'unitsFromProfit'];
+
+export function MonthlyTable({ records, depositMonths }: Props) {
+  const totalYears = records.length ? records[records.length - 1].year : 0;
+  const [year, setYear] = useState<number | 'all'>('all');
+  const [query, setQuery] = useState('');
+  const [rowFilter, setRowFilter] = useState<RowFilter>('all');
+  const [sort, setSort] = useState<{ key: ColumnKey; dir: 'asc' | 'desc' }>({ key: 'month', dir: 'asc' });
+
+  const activeYear = year !== 'all' && year > totalYears ? 'all' : year;
+
+  const rows = useMemo(() => {
+    const q = normalizeNumericText(query);
+    let list = records;
+    if (activeYear !== 'all') list = list.filter((r) => r.year === activeYear);
+    if (rowFilter === 'deposit') list = list.filter((r) => r.contribution > 0n);
+    if (rowFilter === 'noDeposit') list = list.filter((r) => r.contribution === 0n);
+    if (rowFilter === 'profitPurchase') list = list.filter((r) => r.unitsFromProfit > 0n);
+    if (q) list = list.filter((r) => COLUMNS.some((c) => cellValue(r, c.key).toString().includes(q)));
+    const sorted = [...list].sort((a, b) => {
+      const x = cellValue(a, sort.key);
+      const y = cellValue(b, sort.key);
+      const cmp = x < y ? -1 : x > y ? 1 : a.month - b.month;
+      return sort.dir === 'asc' ? cmp : -cmp;
+    });
+    return sorted;
+  }, [records, activeYear, rowFilter, query, sort]);
+
+  const sums = useMemo(() => {
+    const s: Partial<Record<ColumnKey, bigint>> = {};
+    for (const k of SUM_KEYS) s[k] = rows.reduce((acc, r) => acc + (cellValue(r, k) as bigint), 0n);
+    return s;
+  }, [rows]);
+
+  const toggleSort = (key: ColumnKey) =>
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
+
+  const stepYear = (delta: number) => {
+    setYear((y) => {
+      const cur = y === 'all' ? (delta > 0 ? 0 : totalYears + 1) : y;
+      const next = cur + delta;
+      return next < 1 || next > totalYears ? 'all' : next;
+    });
+  };
+
+  return (
+    <section aria-labelledby="table-title" className="print-shadow-none rounded-3xl border border-slate-200/80 bg-white shadow-sm">
+      <div className="flex flex-col gap-4 border-b border-slate-100 p-5 sm:p-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="table-title" className="text-lg font-bold text-slate-900">
+              جدول کامل ماهانه
+            </h2>
+            <p className="text-sm text-slate-500">
+              {formatNumber(rows.length)} ردیف از {formatNumber(records.length)} ماه
+              {activeYear !== 'all' && ` · سال ${formatNumber(activeYear)}`}
+            </p>
+          </div>
+
+          <div className="no-print flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => stepYear(-1)}
+              className="grid size-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+              aria-label="سال قبل"
+            >
+              <IconChevron />
+            </button>
+            <select
+              value={activeYear}
+              onChange={(e) => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+              className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+              aria-label="فیلتر سال"
+            >
+              <option value="all">همه سال‌ها</option>
+              {Array.from({ length: totalYears }, (_, i) => i + 1).map((y) => (
+                <option key={y} value={y}>
+                  سال {formatNumber(y)} (ماه {formatNumber((y - 1) * 12 + 1)} تا {formatNumber(y * 12)})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => stepYear(1)}
+              className="grid size-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+              aria-label="سال بعد"
+            >
+              <IconChevron className="rotate-180" />
+            </button>
+          </div>
+        </div>
+
+        <div className="no-print flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <label className="relative block md:w-72">
+            <span className="sr-only">جستجو در جدول</span>
+            <IconSearch className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="جستجوی عدد، مثلاً شماره ماه یا مبلغ…"
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white pr-9 pl-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+            />
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {ROW_FILTERS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                onClick={() => setRowFilter(f.value)}
+                aria-pressed={rowFilter === f.value}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  rowFilter === f.value ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="print-table-scroll max-h-[640px] overflow-auto">
+        <table className="tabular w-full min-w-[1100px] border-separate border-spacing-0 text-sm">
+          <thead className="sticky top-0 z-10">
+            <tr>
+              {COLUMNS.map((c) => {
+                const active = sort.key === c.key;
+                return (
+                  <th
+                    key={c.key}
+                    scope="col"
+                    aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                    className="border-b border-slate-200 bg-slate-50 px-3 py-0 text-right align-bottom text-xs font-semibold text-slate-600"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleSort(c.key)}
+                      className={`flex w-full items-center gap-1 py-3 text-right leading-5 hover:text-slate-900 ${active ? 'text-slate-900' : ''}`}
+                    >
+                      <span>{c.label}</span>
+                      <span className={`no-print shrink-0 ${active ? 'text-blue-600' : 'text-slate-300'}`} aria-hidden>
+                        {active ? (sort.dir === 'asc' ? '▲' : '▼') : <IconSort />}
+                      </span>
+                    </button>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr
+                key={r.month}
+                className={`transition-colors hover:bg-blue-50/60 ${r.month === depositMonths ? 'shadow-[inset_0_-2px_0_#93c5fd]' : ''} ${
+                  r.monthOfYear === 12 ? '[&>td]:border-b-slate-200' : ''
+                }`}
+              >
+                {COLUMNS.map((c) => {
+                  const v = cellValue(r, c.key);
+                  const zero = v === 0n || v === 0;
+                  const tone =
+                    c.kind === 'index'
+                      ? 'font-medium text-slate-900'
+                      : zero
+                        ? 'text-slate-300'
+                        : c.tone === 'profit'
+                          ? 'text-profit-ink'
+                          : c.tone === 'invest'
+                            ? 'text-blue-700'
+                            : 'text-slate-700';
+                  const emph = c.key === 'unitsFromProfit' && !zero ? 'font-bold' : '';
+                  return (
+                    <td key={c.key} className={`whitespace-nowrap border-b border-slate-100 px-3 py-2 ${tone} ${emph}`}>
+                      {formatNumber(v)}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={COLUMNS.length} className="px-3 py-12 text-center text-slate-500">
+                  ردیفی با این فیلترها پیدا نشد.
+                </td>
+              </tr>
+            )}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot className="sticky bottom-0">
+              <tr className="bg-slate-50 font-semibold text-slate-800">
+                {COLUMNS.map((c, i) => (
+                  <td key={c.key} className="whitespace-nowrap border-t border-slate-200 bg-slate-50 px-3 py-2.5">
+                    {i === 0 ? 'جمع ردیف‌ها' : sums[c.key] !== undefined ? formatNumber(sums[c.key]!) : ''}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+      <p className="px-5 py-3 text-xs text-slate-500 sm:px-6">
+        خط آبی زیر ردیف، آخرین ماه واریز را نشان می‌دهد. واحدهای خریداری‌شده از سود از ماه بعد در محاسبه سود شرکت می‌کنند.
+      </p>
+    </section>
+  );
+}

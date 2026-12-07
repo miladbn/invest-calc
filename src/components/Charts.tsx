@@ -1,0 +1,290 @@
+import { useMemo, type ReactNode } from 'react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import type { MonthRecord } from '../lib/calculator';
+import { formatAxis, formatCompact, formatNumber } from '../lib/format';
+
+export type Granularity = 'monthly' | 'yearly';
+
+/** Respect the OS "reduce motion" setting for chart draw-in animations. */
+export const CHART_ANIMATE =
+  typeof window === 'undefined' || !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+export const CHART_COLORS = {
+  invest: '#257de0',
+  profit: '#008a17',
+  grid: '#e7e7e7',
+  axis: '#c2c2c2',
+  tick: '#666666',
+};
+
+interface Point {
+  period: number;
+  label: string;
+  totalUnits: number;
+  monthlyProfit: number;
+  cumulativeContribution: number;
+  unitsValue: number;
+}
+
+function buildPoints(records: MonthRecord[], granularity: Granularity): Point[] {
+  const source =
+    granularity === 'monthly'
+      ? records
+      : records.filter((r, i) => r.monthOfYear === 12 || i === records.length - 1);
+  return source.map((r) => ({
+    period: granularity === 'monthly' ? r.month : r.year,
+    label: granularity === 'monthly' ? `ماه ${formatNumber(r.month)} (سال ${formatNumber(r.year)})` : `پایان سال ${formatNumber(r.year)}`,
+    totalUnits: Number(r.totalUnits),
+    monthlyProfit: Number(r.monthlyProfit),
+    cumulativeContribution: Number(r.cumulativeContribution),
+    unitsValue: Number(r.unitsValue),
+  }));
+}
+
+interface Props {
+  records: MonthRecord[];
+  granularity: Granularity;
+  onGranularityChange: (g: Granularity) => void;
+}
+
+export function Charts({ records, granularity, onGranularityChange }: Props) {
+  const data = useMemo(() => buildPoints(records, granularity), [records, granularity]);
+  const xTick = (v: number) => formatNumber(v);
+  const xTitle = granularity === 'monthly' ? 'ماه' : 'سال';
+
+  return (
+    <section aria-labelledby="charts-title" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 id="charts-title" className="text-lg font-bold text-slate-900">
+            نمودارهای تحلیلی
+          </h2>
+          <p className="text-sm text-slate-500">روند رشد واحدها، سود ماهانه و ارزش سرمایه در طول زمان</p>
+        </div>
+        <SegmentedControl
+          value={granularity}
+          onChange={onGranularityChange}
+          options={[
+            { value: 'yearly', label: 'سالانه' },
+            { value: 'monthly', label: 'ماهانه' },
+          ]}
+        />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard title="رشد تعداد واحدها" subtitle="کل واحدهای تحت مالکیت در پایان هر دوره">
+          <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
+            <Gradient id="g-units" color={CHART_COLORS.invest} />
+            <CartesianGrid stroke={CHART_COLORS.grid} vertical={false} />
+            <XAxis {...xAxisProps(xTick, xTitle)} />
+            <YAxis {...yAxisProps((v) => formatCompact(v))} />
+            <Tooltip content={(p) => <ChartTooltip {...p} unit="واحد" />} cursor={{ stroke: CHART_COLORS.axis }} />
+            <Area
+              type="monotone"
+              dataKey="totalUnits"
+              name="کل واحدها"
+              stroke={CHART_COLORS.invest}
+              strokeWidth={2}
+              fill="url(#g-units)"
+              activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }}
+              isAnimationActive={CHART_ANIMATE}
+            />
+          </AreaChart>
+        </ChartCard>
+
+        <ChartCard title="رشد سود ماهانه" subtitle={granularity === 'yearly' ? 'سود تولیدشده در آخرین ماه هر سال' : 'سود تولیدشده در هر ماه'}>
+          <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
+            <Gradient id="g-profit" color={CHART_COLORS.profit} />
+            <CartesianGrid stroke={CHART_COLORS.grid} vertical={false} />
+            <XAxis {...xAxisProps(xTick, xTitle)} />
+            <YAxis {...yAxisProps(formatAxis)} />
+            <Tooltip content={(p) => <ChartTooltip {...p} unit="تومان" />} cursor={{ stroke: CHART_COLORS.axis }} />
+            <Area
+              type="monotone"
+              dataKey="monthlyProfit"
+              name="سود ماهانه"
+              stroke={CHART_COLORS.profit}
+              strokeWidth={2}
+              fill="url(#g-profit)"
+              activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }}
+              isAnimationActive={CHART_ANIMATE}
+            />
+          </AreaChart>
+        </ChartCard>
+
+        <ChartCard
+          className="lg:col-span-2"
+          title="سرمایه پرداختی در برابر ارزش واحدها"
+          subtitle="مقایسه مجموع پولی که از جیب پرداخت شده با ارزش کل واحدهای سرمایه‌گذاری"
+          tall
+        >
+          <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
+            <Gradient id="g-value" color={CHART_COLORS.profit} />
+            <Gradient id="g-paid" color={CHART_COLORS.invest} strong />
+            <CartesianGrid stroke={CHART_COLORS.grid} vertical={false} />
+            <XAxis {...xAxisProps(xTick, xTitle)} />
+            <YAxis {...yAxisProps(formatAxis)} />
+            <Tooltip content={(p) => <ChartTooltip {...p} unit="تومان" />} cursor={{ stroke: CHART_COLORS.axis }} />
+            <Legend
+              verticalAlign="top"
+              align="right"
+              height={32}
+              iconType="circle"
+              iconSize={9}
+              formatter={(v) => <span className="mx-1 text-xs text-slate-600">{v}</span>}
+            />
+            <Area
+              type="monotone"
+              dataKey="unitsValue"
+              name="ارزش کل واحدها"
+              stroke={CHART_COLORS.profit}
+              strokeWidth={2}
+              fill="url(#g-value)"
+              activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }}
+              isAnimationActive={CHART_ANIMATE}
+            />
+            <Area
+              type="monotone"
+              dataKey="cumulativeContribution"
+              name="مجموع سرمایه پرداختی"
+              stroke={CHART_COLORS.invest}
+              strokeWidth={2}
+              fill="url(#g-paid)"
+              activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }}
+              isAnimationActive={CHART_ANIMATE}
+            />
+          </AreaChart>
+        </ChartCard>
+      </div>
+    </section>
+  );
+}
+
+export function xAxisProps(tick: (v: number) => string, title: string) {
+  return {
+    dataKey: 'period',
+    tickFormatter: tick,
+    stroke: CHART_COLORS.axis,
+    tick: { fill: CHART_COLORS.tick, fontSize: 11 },
+    tickLine: false,
+    minTickGap: 18,
+    label: { value: title, position: 'insideBottomRight' as const, offset: -2, fill: CHART_COLORS.tick, fontSize: 11 },
+    height: 36,
+  };
+}
+
+export function yAxisProps(tick: (v: number) => string) {
+  return {
+    tickFormatter: tick,
+    axisLine: false,
+    tickLine: false,
+    tick: { fill: CHART_COLORS.tick, fontSize: 11 },
+    width: 78,
+  };
+}
+
+function Gradient({ id, color, strong }: { id: string; color: string; strong?: boolean }) {
+  return (
+    <defs>
+      <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor={color} stopOpacity={strong ? 0.35 : 0.22} />
+        <stop offset="100%" stopColor={color} stopOpacity={0.02} />
+      </linearGradient>
+    </defs>
+  );
+}
+
+interface TooltipEntry {
+  dataKey?: unknown;
+  name?: unknown;
+  value?: unknown;
+  color?: string;
+  payload?: unknown;
+}
+
+export function ChartTooltip({ active, payload, unit }: { active?: boolean; payload?: ReadonlyArray<TooltipEntry>; unit: string }) {
+  if (!active || !payload?.length) return null;
+  const label = (payload[0].payload as { label?: string }).label;
+  return (
+    <div dir="rtl" className="min-w-48 rounded-xl border border-slate-200 bg-white/95 px-3 py-2.5 text-xs shadow-lg backdrop-blur">
+      <p className="mb-1.5 font-semibold text-slate-800">{label}</p>
+      {payload.map((p) => (
+        <div key={String(p.dataKey)} className="flex items-center justify-between gap-4 py-0.5">
+          <span className="flex items-center gap-1.5 text-slate-600">
+            <span className="size-2.5 rounded-full" style={{ background: p.color }} />
+            {String(p.name)}
+          </span>
+          <span className="tabular font-semibold text-slate-900">
+            {formatNumber(Number(p.value))} <span className="font-normal text-slate-500">{unit}</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ChartCard({
+  title,
+  subtitle,
+  children,
+  className = '',
+  tall,
+}: {
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+  className?: string;
+  tall?: boolean;
+}) {
+  return (
+    <figure className={`print-avoid-break print-shadow-none rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5 ${className}`}>
+      <figcaption className="mb-3">
+        <h3 className="font-semibold text-slate-900">{title}</h3>
+        {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+      </figcaption>
+      <div dir="ltr" className={tall ? 'h-80' : 'h-64 sm:h-72'}>
+        <ResponsiveContainer width="100%" height="100%">
+          {children as React.ReactElement}
+        </ResponsiveContainer>
+      </div>
+    </figure>
+  );
+}
+
+export function SegmentedControl<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string }[];
+}) {
+  return (
+    <div role="radiogroup" className="no-print inline-flex rounded-xl bg-slate-100 p-1">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={`rounded-lg px-4 py-1.5 text-sm font-medium transition ${
+            value === o.value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}

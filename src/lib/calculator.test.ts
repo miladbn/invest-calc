@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest';
+import { millionToToman, simulate, type InvestmentInputs } from './calculator';
+import { DEFAULT_INPUTS, normalizeNumericText, parseNumber, validateDraft, inputsToDraft } from './inputs';
+
+const base: InvestmentInputs = { ...DEFAULT_INPUTS };
+
+describe('reference scenarios (month 360)', () => {
+  it('scenario 1: 2M/month, 30 deposit months, 30 years', () => {
+    const { summary, records } = simulate({ ...base, monthlyInvestmentMillion: 2 });
+    expect(records).toHaveLength(360);
+    expect(summary.totalUnits).toBe(18_130n);
+    expect(summary.profitReserve).toBe(743_808n);
+    expect(summary.finalMonthlyProfit).toBe(302_154_580n);
+    expect(records[359].nextMonthlyProfit).toBe(302_154_580n);
+  });
+
+  it('scenario 2: 3M/month, 30 deposit months, 30 years', () => {
+    const { summary } = simulate({ ...base, monthlyInvestmentMillion: 3 });
+    expect(summary.totalUnits).toBe(27_297n);
+    expect(summary.profitReserve).toBe(11_676n);
+    expect(summary.finalMonthlyProfit).toBe(454_931_802n);
+  });
+});
+
+describe('monthly calculation', () => {
+  it('month 1: deposit units earn profit in the same month', () => {
+    const r = simulate(base).records[0];
+    expect(r.contribution).toBe(2_000_000n);
+    expect(r.unitsFromContribution).toBe(2n);
+    expect(r.activeUnits).toBe(2n);
+    expect(r.monthlyProfit).toBe(33_332n);
+    expect(r.unitsFromProfit).toBe(0n);
+    expect(r.profitReserve).toBe(33_332n);
+    expect(r.totalUnits).toBe(2n);
+    expect(r.nextMonthlyProfit).toBe(33_332n);
+  });
+
+  it('activeUnits = previous totalUnits + units from this month deposit', () => {
+    const { records } = simulate(base);
+    for (let i = 1; i < records.length; i++) {
+      expect(records[i].activeUnits).toBe(records[i - 1].totalUnits + records[i].unitsFromContribution);
+      expect(records[i].monthlyProfit).toBe(records[i].activeUnits * 16_666n);
+    }
+  });
+
+  it('year / month-of-year indexing', () => {
+    const { records } = simulate(base);
+    expect(records[0]).toMatchObject({ month: 1, year: 1, monthOfYear: 1 });
+    expect(records[11]).toMatchObject({ month: 12, year: 1, monthOfYear: 12 });
+    expect(records[12]).toMatchObject({ month: 13, year: 2, monthOfYear: 1 });
+    expect(records[359]).toMatchObject({ month: 360, year: 30, monthOfYear: 12 });
+  });
+});
+
+describe('buying units from profit', () => {
+  it('buys a unit once the reserve reaches the unit price', () => {
+    // 1 unit/month deposit; profit 500k/unit → month 1 reserve 500k, month 2 reserve 500k + 2×500k = 1.5M → buy 1
+    const { records } = simulate({ ...base, monthlyInvestmentMillion: 1, profitPerUnit: 500_000, depositMonths: 2, totalYears: 1 });
+    expect(records[0].unitsFromProfit).toBe(0n);
+    expect(records[0].profitReserve).toBe(500_000n);
+    expect(records[1].activeUnits).toBe(2n);
+    expect(records[1].monthlyProfit).toBe(1_000_000n);
+    expect(records[1].unitsFromProfit).toBe(1n);
+    expect(records[1].profitReserve).toBe(500_000n);
+    expect(records[1].totalUnits).toBe(3n);
+  });
+
+  it('a unit bought from profit does not earn in the month it is bought', () => {
+    const { records } = simulate({ ...base, monthlyInvestmentMillion: 1, profitPerUnit: 500_000, depositMonths: 2, totalYears: 1 });
+    // bought at end of month 2 → month 2 profit only counts 2 units, month 3 counts 3
+    expect(records[1].monthlyProfit).toBe(2n * 500_000n);
+    expect(records[2].activeUnits).toBe(3n);
+    expect(records[2].monthlyProfit).toBe(3n * 500_000n);
+  });
+
+  it('can buy several units at once from profit', () => {
+    const { records } = simulate({ ...base, monthlyInvestmentMillion: 10, profitPerUnit: 1_000_000, depositMonths: 1, totalYears: 1 });
+    expect(records[0].unitsFromProfit).toBe(10n);
+    expect(records[0].totalUnits).toBe(20n);
+    expect(records[1].unitsFromProfit).toBe(20n);
+  });
+});
+
+describe('profit reserve is preserved', () => {
+  it('reserve below unit price carries over and is never lost', () => {
+    const { records } = simulate(base);
+    for (let i = 0; i < records.length; i++) {
+      const prevReserve = i === 0 ? 0n : records[i - 1].profitReserve;
+      const r = records[i];
+      expect(prevReserve + r.monthlyProfit).toBe(r.unitsFromProfit * 1_000_000n + r.profitReserve);
+      expect(r.profitReserve >= 0n && r.profitReserve < 1_000_000n).toBe(true);
+    }
+  });
+
+  it('total profit produced equals profit spent on units plus final reserve', () => {
+    const { summary } = simulate(base);
+    expect(summary.totalProfitEarned).toBe(summary.unitsFromProfitTotal * 1_000_000n + summary.profitReserve);
+  });
+});
+
+describe('contribution remainder is preserved', () => {
+  it('fractional deposits carry over and combine with the next deposit', () => {
+    // 1.5M per month: month 1 → 1 unit, 500k left; month 2 → 1.5M + 500k = 2 units, 0 left
+    const { records } = simulate({ ...base, monthlyInvestmentMillion: 1.5, depositMonths: 3, totalYears: 1 });
+    expect(records[0].unitsFromContribution).toBe(1n);
+    expect(records[0].contributionRemainder).toBe(500_000n);
+    expect(records[1].unitsFromContribution).toBe(2n);
+    expect(records[1].contributionRemainder).toBe(0n);
+    expect(records[2].unitsFromContribution).toBe(1n);
+    expect(records[2].contributionRemainder).toBe(500_000n);
+  });
+
+  it('contribution remainder and profit reserve are independent accounts', () => {
+    const { records } = simulate({ ...base, monthlyInvestmentMillion: 0.5, depositMonths: 1, totalYears: 1 });
+    // 500k deposit never reaches a unit; it must not be mixed into the profit reserve
+    expect(records[0].unitsFromContribution).toBe(0n);
+    expect(records[0].contributionRemainder).toBe(500_000n);
+    expect(records[0].monthlyProfit).toBe(0n);
+    expect(records[0].profitReserve).toBe(0n);
+    expect(records[11].contributionRemainder).toBe(500_000n);
+    expect(records[11].totalUnits).toBe(0n);
+  });
+
+  it('total deposits equal units bought from deposits plus remainder', () => {
+    const { summary } = simulate({ ...base, monthlyInvestmentMillion: 2.7 });
+    expect(summary.totalContributed).toBe(summary.unitsFromContributionTotal * 1_000_000n + summary.contributionRemainder);
+  });
+});
+
+describe('deposits stop after the configured month', () => {
+  it('no deposits after depositMonths, but reinvestment continues', () => {
+    const { records, summary } = simulate(base);
+    expect(records[29].contribution).toBe(2_000_000n);
+    expect(records[30].contribution).toBe(0n);
+    expect(records.slice(30).every((r) => r.contribution === 0n && r.unitsFromContribution === 0n)).toBe(true);
+    expect(summary.totalContributed).toBe(60_000_000n);
+    expect(summary.unitsFromContributionTotal).toBe(60n);
+    expect(records[359].totalUnits > records[30].totalUnits).toBe(true);
+  });
+
+  it('deposits run for the whole horizon when depositMonths = total months', () => {
+    const { summary } = simulate({ ...base, depositMonths: 360 });
+    expect(summary.totalContributed).toBe(720_000_000n);
+  });
+});
+
+describe('summary', () => {
+  it('total assets = units value + both remainders', () => {
+    const { summary } = simulate({ ...base, monthlyInvestmentMillion: 2.3 });
+    expect(summary.unitsValue).toBe(summary.totalUnits * 1_000_000n);
+    expect(summary.totalAssets).toBe(summary.unitsValue + summary.profitReserve + summary.contributionRemainder);
+  });
+
+  it('handles very large results exactly (BigInt)', () => {
+    const { summary } = simulate({ ...base, monthlyInvestmentMillion: 100_000, depositMonths: 360, profitPerUnit: 100_000 });
+    expect(summary.totalUnits > BigInt(Number.MAX_SAFE_INTEGER) / 1_000_000n).toBe(true);
+    expect(summary.totalAssets).toBe(summary.unitsValue + summary.profitReserve + summary.contributionRemainder);
+  });
+});
+
+describe('input handling', () => {
+  it('millionToToman is exact for decimals', () => {
+    expect(millionToToman(0.1)).toBe(100_000n);
+    expect(millionToToman(2.5)).toBe(2_500_000n);
+    expect(millionToToman(1.234567)).toBe(1_234_567n);
+  });
+
+  it('normalises Persian digits and separators', () => {
+    expect(normalizeNumericText('۱۶٬۶۶۶')).toBe('16666');
+    expect(normalizeNumericText('۲٫۵')).toBe('2.5');
+    expect(parseNumber('1,000,000')).toBe(1_000_000);
+    expect(parseNumber('abc')).toBeNaN();
+  });
+
+  it('accepts the defaults', () => {
+    expect(validateDraft(inputsToDraft(DEFAULT_INPUTS)).inputs).toEqual(DEFAULT_INPUTS);
+  });
+
+  it('rejects negative, zero and out-of-range values', () => {
+    const d = inputsToDraft(DEFAULT_INPUTS);
+    expect(validateDraft({ ...d, monthlyInvestmentMillion: '-2' }).errors.monthlyInvestmentMillion).toBeTruthy();
+    expect(validateDraft({ ...d, monthlyInvestmentMillion: '0' }).errors.monthlyInvestmentMillion).toBeTruthy();
+    expect(validateDraft({ ...d, totalYears: '31' }).errors.totalYears).toBeTruthy();
+    expect(validateDraft({ ...d, totalYears: '2.5' }).errors.totalYears).toBeTruthy();
+    expect(validateDraft({ ...d, depositMonths: '0' }).errors.depositMonths).toBeTruthy();
+    expect(validateDraft({ ...d, totalYears: '2', depositMonths: '30' }).errors.depositMonths).toBeTruthy();
+    expect(validateDraft({ ...d, profitPerUnit: '0' }).errors.profitPerUnit).toBeTruthy();
+    expect(validateDraft({ ...d, profitPerUnit: '2000000' }).errors.profitPerUnit).toBeTruthy();
+    expect(validateDraft({ ...d, unitPrice: '' }).errors.unitPrice).toBeTruthy();
+    expect(validateDraft({ ...d, unitPrice: '0' }).errors.unitPrice).toBeTruthy();
+  });
+});

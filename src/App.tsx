@@ -1,0 +1,198 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { millionToToman, simulate, type InvestmentInputs } from './lib/calculator';
+import { DEFAULT_INPUTS, inputsToDraft, validateDraft, type InputDraft } from './lib/inputs';
+import { formatNumber, formatToman } from './lib/format';
+import { exportCsv, exportExcel } from './lib/exporters';
+import { loadCurrentInputs, loadScenarios, newId, saveCurrentInputs, saveScenarios, type SavedScenario } from './lib/storage';
+import { SettingsPanel } from './components/SettingsPanel';
+import { StatCards } from './components/StatCards';
+import { Charts, type Granularity } from './components/Charts';
+import { MonthlyTable } from './components/MonthlyTable';
+import { Scenarios } from './components/Scenarios';
+import { SaveDialog } from './components/SaveDialog';
+import { IconDownload, IconInfo, IconPrint } from './components/Icons';
+
+export default function App() {
+  const [initial] = useState<InvestmentInputs>(() => loadCurrentInputs() ?? DEFAULT_INPUTS);
+  const [draft, setDraft] = useState<InputDraft>(() => inputsToDraft(initial));
+  const [inputs, setInputs] = useState<InvestmentInputs>(initial);
+  const [granularity, setGranularity] = useState<Granularity>('yearly');
+  const [scenarios, setScenarios] = useState<SavedScenario[]>(() => loadScenarios());
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const { errors } = useMemo(() => validateDraft(draft), [draft]);
+  const result = useMemo(() => simulate(inputs), [inputs]);
+
+  useEffect(() => saveCurrentInputs(inputs), [inputs]);
+  useEffect(() => saveScenarios(scenarios), [scenarios]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const applyDraft = useCallback((next: InputDraft) => {
+    setDraft(next);
+    const v = validateDraft(next);
+    if (v.inputs) setInputs(v.inputs);
+  }, []);
+
+  const handleChange = (key: keyof InvestmentInputs, value: string) => applyDraft({ ...draft, [key]: value });
+
+  const handleReset = () => {
+    applyDraft(inputsToDraft(DEFAULT_INPUTS));
+    setToast('تنظیمات به مقادیر پیش‌فرض بازگشت');
+  };
+
+  const handleLoad = (s: SavedScenario) => {
+    applyDraft(inputsToDraft(s.inputs));
+    setToast(`سناریوی «${s.name}» بارگذاری شد`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSave = (name: string) => {
+    setScenarios((list) => [{ id: newId(), name, inputs, createdAt: Date.now() }, ...list]);
+    setSaveOpen(false);
+    setToast(`سناریوی «${name}» ذخیره شد`);
+  };
+
+  const handleExcel = async () => {
+    setExporting(true);
+    try {
+      await exportExcel(result.records, result.summary, inputs);
+    } catch (err) {
+      console.error(err);
+      setToast('خطا در ساخت فایل Excel');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const hasErrors = Object.keys(errors).length > 0;
+  const defaultScenarioName = `${formatNumber(inputs.monthlyInvestmentMillion)} میلیون × ${formatNumber(inputs.depositMonths)} ماه — ${formatNumber(inputs.totalYears)} سال`;
+
+  return (
+    <div className="min-h-screen">
+      <header className="relative overflow-hidden border-b border-slate-200/70 bg-white">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(60rem_20rem_at_85%_-20%,#dbeafe,transparent),radial-gradient(40rem_16rem_at_0%_0%,#dcfce7,transparent)]"
+        />
+        <div className="relative mx-auto flex max-w-7xl flex-col gap-5 px-4 py-7 sm:px-6 md:flex-row md:items-end md:justify-between lg:px-8">
+          <div>
+            <p className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 ring-1 ring-blue-100">
+              سود مرکب · سرمایه‌گذاری مجدد خودکار سودها
+            </p>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">ماشین‌حساب هوشمند سرمایه‌گذاری و سود مرکب</h1>
+            <p className="mt-2 text-base text-slate-600">برنامه‌ریزی سرمایه‌گذاری امروز، محاسبه درآمد فردا</p>
+          </div>
+          <div className="no-print flex flex-wrap gap-2">
+            <ToolbarButton onClick={handleExcel} disabled={exporting}>
+              <IconDownload /> {exporting ? 'در حال ساخت…' : 'خروجی Excel'}
+            </ToolbarButton>
+            <ToolbarButton onClick={() => exportCsv(result.records, inputs)}>
+              <IconDownload /> خروجی CSV
+            </ToolbarButton>
+            <ToolbarButton onClick={() => window.print()}>
+              <IconPrint /> چاپ گزارش
+            </ToolbarButton>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 lg:px-8">
+        <SettingsPanel
+          draft={draft}
+          errors={errors}
+          inputs={inputs}
+          onChange={handleChange}
+          onReset={handleReset}
+          onSave={() => setSaveOpen(true)}
+        />
+
+        <PrintInputs inputs={inputs} />
+
+        {hasErrors && (
+          <div role="status" className="no-print -mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            برخی ورودی‌ها نامعتبر هستند؛ نتایج زیر بر اساس آخرین مقادیر معتبر نمایش داده می‌شوند.
+          </div>
+        )}
+
+        <StatCards summary={result.summary} inputs={inputs} />
+
+        <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} />
+
+        <MonthlyTable records={result.records} depositMonths={inputs.depositMonths} />
+
+        <Scenarios
+          current={inputs}
+          scenarios={scenarios}
+          onLoad={handleLoad}
+          onDelete={(id) => setScenarios((list) => list.filter((s) => s.id !== id))}
+        />
+
+        <Disclaimer />
+      </main>
+
+      <footer className="no-print border-t border-slate-200 py-6 text-center text-xs text-slate-500">
+        همه محاسبات در مرورگر شما انجام می‌شود و هیچ داده‌ای به سرور ارسال نمی‌شود.
+      </footer>
+
+      <SaveDialog open={saveOpen} defaultName={defaultScenarioName} onClose={() => setSaveOpen(false)} onSave={handleSave} />
+
+      <div
+        aria-live="polite"
+        className={`no-print fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-lg transition-all duration-300 ${
+          toast ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'
+        }`}
+      >
+        {toast}
+      </div>
+    </div>
+  );
+}
+
+function ToolbarButton({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      {...props}
+      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm backdrop-blur transition hover:bg-white hover:text-slate-900 disabled:opacity-60"
+    >
+      {children}
+    </button>
+  );
+}
+
+function PrintInputs({ inputs }: { inputs: InvestmentInputs }) {
+  return (
+    <div className="print-only rounded-2xl border border-slate-300 p-4 text-sm">
+      <p className="mb-2 font-bold">پارامترهای محاسبه — تاریخ گزارش: {new Date().toLocaleDateString('fa-IR')}</p>
+      <p>
+        مبلغ ماهانه: {formatToman(millionToToman(inputs.monthlyInvestmentMillion))} · ماه‌های واریز: {formatNumber(inputs.depositMonths)} · مدت
+        کل: {formatNumber(inputs.totalYears)} سال · سود ماهانه هر واحد: {formatToman(inputs.profitPerUnit)} · قیمت هر واحد:{' '}
+        {formatToman(inputs.unitPrice)}
+      </p>
+    </div>
+  );
+}
+
+function Disclaimer() {
+  return (
+    <section aria-labelledby="disclaimer-title" className="print-avoid-break rounded-3xl border border-amber-200/80 bg-amber-50/60 p-5 sm:p-6">
+      <h2 id="disclaimer-title" className="flex items-center gap-2 font-bold text-amber-900">
+        <IconInfo className="text-xl" /> توضیحات و سلب مسئولیت
+      </h2>
+      <ul className="mt-3 list-disc space-y-1.5 pr-5 text-sm leading-7 text-amber-900/90">
+        <li>
+          این نتایج بر اساس <strong>ثابت ماندن نرخ سود و قیمت واحد</strong> در تمام دوره محاسبه شده‌اند و <strong>تضمین سود واقعی نیستند</strong>.
+        </li>
+        <li>هر واحد پس از خرید از محل واریزی، در همان ماه سود تولید می‌کند؛ واحدهایی که در پایان ماه از محل سود خریداری می‌شوند از ماه بعد سودده هستند.</li>
+        <li>باقی‌مانده واریزی و ذخیره سود دو حساب جدا هستند و هیچ‌کدام حذف نمی‌شوند؛ مانده هر دو به ماه بعد منتقل می‌شود.</li>
+        <li>تورم، کارمزد، مالیات و تغییرات بازار در این مدل لحاظ نشده‌اند. پیش از هر تصمیم مالی با مشاور مالی مشورت کنید.</li>
+      </ul>
+    </section>
+  );
+}
