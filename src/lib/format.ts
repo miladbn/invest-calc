@@ -5,6 +5,11 @@ export function formatNumber(value: bigint | number): string {
   return intFormatter.format(value);
 }
 
+/** Number with up to 6 decimals, for amounts typed in million toman or percentages (e.g. ۲٫۵). */
+export function formatDecimal(value: number): string {
+  return value.toLocaleString('fa-IR', { maximumFractionDigits: 6 });
+}
+
 export function formatToman(value: bigint | number): string {
   return `${formatNumber(value)} تومان`;
 }

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { InvestmentInputs, SimulationSummary } from '../lib/calculator';
-import { formatCompactToman, formatNumber } from '../lib/format';
+import { formatCompactToman, formatNumber, formatDecimal } from '../lib/format';
 import { toReal } from '../lib/inflation';
 import { AnimatedNumber } from './AnimatedNumber';
 import { IconGem, IconLayers, IconPiggy, IconPie, IconTrend, IconWallet } from './Icons';
@@ -40,8 +40,8 @@ export function StatCards({ summary, inputs, inflationPercent = 0 }: Props) {
         unit="تومان"
         footer={
           [
-            `${formatNumber(inputs.depositMonths)} ماه × ${formatNumber(inputs.monthlyInvestmentMillion)} میلیون`,
-            inputs.depositGrowthPercent ? `با ${formatNumber(inputs.depositGrowthPercent)}٪ افزایش سالانه` : '',
+            `${formatNumber(inputs.depositMonths)} ماه × ${formatDecimal(inputs.monthlyInvestmentMillion)} میلیون`,
+            inputs.depositGrowthPercent ? `با ${formatDecimal(inputs.depositGrowthPercent)}٪ افزایش سالانه` : '',
             summary.totalExtraContributed > 0n ? `+ ${formatCompactToman(summary.totalExtraContributed)} واریزی اضافه` : '',
           ]
             .filter(Boolean)

@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import { millionToToman, recurringMonths, type ExtraDeposit, type RecurringDeposit, type Withdrawal } from '../lib/calculator';
-import { formatCompactToman, formatNumber, formatToman } from '../lib/format';
+import { formatCompactToman, formatNumber, formatToman, formatDecimal } from '../lib/format';
 import { MAX_EXTRA_DEPOSITS, parseNumber, validateExtraDeposit, validateRecurring } from '../lib/inputs';
 import { monthDate, type JalaliMonth } from '../lib/jalali';
 import { IconPlus, IconTrash } from './Icons';
@@ -199,7 +199,7 @@ const OneTimeFlows = forwardRef<OneTimeHandle, OneTimeProps>(function OneTimeFlo
     setErrors(v.errors);
     if (!v.value) return;
     onChange([...items, { id: newId(), ...v.value }]);
-    onNotify(`${isW ? 'برداشت' : 'واریزی اضافه'} ${formatNumber(v.value.amountMillion)} میلیونی در ماه ${formatNumber(v.value.month)} ثبت شد`);
+    onNotify(`${isW ? 'برداشت' : 'واریزی اضافه'} ${formatDecimal(v.value.amountMillion)} میلیونی در ماه ${formatNumber(v.value.month)} ثبت شد`);
     setAmount('');
     amountRef.current?.focus();
   };
@@ -386,7 +386,7 @@ function RecurringFlows({
       return;
     }
     onChange([...items, { id: newId(), ...v.value }]);
-    onNotify(`واریز دوره‌ای ${formatNumber(v.value.amountMillion)} میلیونی ثبت شد`);
+    onNotify(`واریز دوره‌ای ${formatDecimal(v.value.amountMillion)} میلیونی ثبت شد`);
     setAmount('');
   };
 

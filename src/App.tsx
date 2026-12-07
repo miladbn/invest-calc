@@ -18,7 +18,8 @@ import { addMonths, currentJalaliMonth, isValidJalaliMonth, monthDate, type Jala
 import { visibleColumns } from './lib/columns';
 import { computeMilestones } from './lib/milestones';
 import { CHART_MILESTONES, Milestones } from './components/Milestones';
-import { formatNumber, formatToman } from './lib/format';
+import { GoalCalculator } from './components/GoalCalculator';
+import { formatNumber, formatToman, formatDecimal } from './lib/format';
 import { exportCsv, exportExcel } from './lib/exporters';
 import { loadCurrentInputs, loadScenarios, newId, saveCurrentInputs, saveScenarios, type SavedScenario } from './lib/storage';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -139,7 +140,7 @@ export default function App() {
   };
 
   const hasErrors = Object.keys(errors).length > 0 || !advancedCheck.value;
-  const defaultScenarioName = `${formatNumber(inputs.monthlyInvestmentMillion)} میلیون × ${formatNumber(inputs.depositMonths)} ماه — ${formatNumber(inputs.totalYears)} سال`;
+  const defaultScenarioName = `${formatDecimal(inputs.monthlyInvestmentMillion)} میلیون × ${formatNumber(inputs.depositMonths)} ماه — ${formatNumber(inputs.totalYears)} سال`;
 
   return (
     <div className="min-h-screen">
@@ -225,6 +226,17 @@ export default function App() {
         <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} dateOf={dateOf} yearOf={yearOf} inflationPercent={inflationPercent} markers={chartMarkers} />
 
         <Milestones items={milestones} dateOf={dateOf} />
+
+        <GoalCalculator
+          inputs={inputs}
+          inflationPercent={inflationPercent}
+          dateOf={dateOf}
+          onApplyDeposit={(v) => {
+            handleChange('monthlyInvestmentMillion', String(v));
+            setToast(`واریز ماهانه روی ${formatDecimal(v)} میلیون تومان تنظیم شد`);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
 
         <MonthlyTable
           records={result.records}
