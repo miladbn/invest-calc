@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { millionToToman, simulate, type ExtraDeposit, type InvestmentInputs, type RecurringDeposit, type Withdrawal } from './lib/calculator';
 import {
   advancedToDraft,
@@ -24,9 +24,11 @@ import { exportCsv, exportExcel } from './lib/exporters';
 import { loadCurrentInputs, loadScenarios, newId, saveCurrentInputs, saveScenarios, type SavedScenario } from './lib/storage';
 import { SettingsPanel } from './components/SettingsPanel';
 import { StatCards } from './components/StatCards';
-import { Charts, type Granularity } from './components/Charts';
+import type { Granularity } from './components/Charts';
 import { MonthlyTable } from './components/MonthlyTable';
-import { Scenarios } from './components/Scenarios';
+// The chart library is large; load chart sections in their own chunk after first paint.
+const Charts = lazy(() => import('./components/Charts').then((m) => ({ default: m.Charts })));
+const Scenarios = lazy(() => import('./components/Scenarios').then((m) => ({ default: m.Scenarios })));
 import { SaveDialog } from './components/SaveDialog';
 import { CashFlows, type CashFlowsHandle } from './components/CashFlows';
 import { AdvancedSettings } from './components/AdvancedSettings';
@@ -253,7 +255,9 @@ export default function App() {
 
         <StatCards summary={result.summary} inputs={inputs} inflationPercent={inflationPercent} />
 
+        <Suspense fallback={<SectionSkeleton title="نمودارهای تحلیلی" height="h-[52rem] lg:h-[46rem]" />}>
         <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} dateOf={dateOf} yearOf={yearOf} inflationPercent={inflationPercent} markers={chartMarkers} />
+        </Suspense>
 
         <Milestones items={milestones} dateOf={dateOf} />
 
@@ -276,12 +280,14 @@ export default function App() {
           onAddExtra={(month) => cashFlowsRef.current?.startForMonth(month)}
         />
 
+        <Suspense fallback={<SectionSkeleton title="سناریوها و مقایسه" height="h-[40rem]" />}>
         <Scenarios
           current={inputs}
           scenarios={scenarios}
           onLoad={handleLoad}
           onDelete={(id) => setScenarios((list) => list.filter((s) => s.id !== id))}
         />
+        </Suspense>
 
         <BackupPanel onNotify={setToast} />
 
@@ -340,6 +346,16 @@ function ThemeToggle({ value, onChange }: { value: ThemePreference; onChange: (v
         </button>
       ))}
     </div>
+  );
+}
+
+/** Placeholder with the section's approximate height while its code loads (avoids layout jumps). */
+function SectionSkeleton({ title, height }: { title: string; height: string }) {
+  return (
+    <section aria-busy="true" className={`rounded-3xl border border-slate-200/80 bg-surface p-6 ${height}`}>
+      <p className="text-lg font-bold text-slate-900">{title}</p>
+      <div className="mt-6 h-[80%] animate-pulse rounded-2xl bg-slate-100" />
+    </section>
   );
 }
 
