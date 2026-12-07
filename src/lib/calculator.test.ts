@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { millionToToman, simulate, type InvestmentInputs } from './calculator';
+import { applyGrowth, millionToToman, recurringMonths, simulate, yearlySeries, type InvestmentInputs } from './calculator';
 import {
   DEFAULT_INPUTS,
   inputsToDraft,
@@ -197,6 +197,57 @@ describe('extra one-time deposits', () => {
   it('ignores extras outside the horizon', () => {
     const { summary } = simulate({ ...base, totalYears: 1, depositMonths: 12, extraDeposits: [extra(13, 5), extra(0, 5)] });
     expect(summary.totalExtraContributed).toBe(0n);
+  });
+});
+
+describe('recurring deposits', () => {
+  it('expands start/interval/end into months', () => {
+    expect(recurringMonths({ id: 'r', amountMillion: 1, startMonth: 12, intervalMonths: 12 }, 48)).toEqual([12, 24, 36, 48]);
+    expect(recurringMonths({ id: 'r', amountMillion: 1, startMonth: 3, intervalMonths: 6, endMonth: 20 }, 360)).toEqual([3, 9, 15]);
+    expect(recurringMonths({ id: 'r', amountMillion: 1, startMonth: 400, intervalMonths: 1 }, 360)).toEqual([]);
+  });
+
+  it('adds a yearly bonus every 12 months', () => {
+    const { records, summary } = simulate({
+      ...base,
+      recurringDeposits: [{ id: 'bonus', amountMillion: 10, startMonth: 12, intervalMonths: 12 }],
+    });
+    expect(records[11].extraContribution).toBe(10_000_000n);
+    expect(records[12].extraContribution).toBe(0n);
+    expect(records[23].extraContribution).toBe(10_000_000n);
+    expect(summary.totalExtraContributed).toBe(300_000_000n);
+    expect(summary.totalContributed).toBe(360_000_000n);
+  });
+
+  it('stacks with a one-time extra in the same month', () => {
+    const { records } = simulate({
+      ...base,
+      extraDeposits: [{ id: 'x', month: 12, amountMillion: 1 }],
+      recurringDeposits: [{ id: 'r', amountMillion: 2, startMonth: 12, intervalMonths: 12 }],
+    });
+    expect(records[11].extraContribution).toBe(3_000_000n);
+  });
+});
+
+describe('yearly deposit increase', () => {
+  it('applyGrowth rounds to whole toman', () => {
+    expect(applyGrowth(2_000_000n, 20)).toBe(2_400_000n);
+    expect(applyGrowth(1_000_000n, 0)).toBe(1_000_000n);
+    expect(applyGrowth(1_000_001n, 50)).toBe(1_500_002n); // 1,500,001.5 → rounds up
+    expect(applyGrowth(1_000_000n, -10)).toBe(900_000n);
+    expect(yearlySeries(2_000_000n, 10, 3)).toEqual([2_000_000n, 2_200_000n, 2_420_000n]);
+  });
+
+  it('raises the regular deposit at the start of each year', () => {
+    const { records, summary } = simulate({ ...base, depositMonths: 36, depositGrowthPercent: 20 });
+    expect(records[11].regularContribution).toBe(2_000_000n);
+    expect(records[12].regularContribution).toBe(2_400_000n);
+    expect(records[24].regularContribution).toBe(2_880_000n);
+    expect(summary.totalContributed).toBe(12n * (2_000_000n + 2_400_000n + 2_880_000n));
+  });
+
+  it('0% growth gives the reference result', () => {
+    expect(simulate({ ...base, depositGrowthPercent: 0 }).summary.totalUnits).toBe(18_130n);
   });
 });
 

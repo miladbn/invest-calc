@@ -15,7 +15,7 @@ export const LIMITS = {
 } as const;
 
 /** The five numeric settings typed into the settings form. */
-export type NumericInputKey = Exclude<keyof InvestmentInputs, 'extraDeposits'>;
+export type NumericInputKey = 'monthlyInvestmentMillion' | 'depositMonths' | 'totalYears' | 'profitPerUnit' | 'unitPrice';
 
 /** Raw text values as typed in the form (may contain Persian digits and separators). */
 export type InputDraft = Record<NumericInputKey, string>;
