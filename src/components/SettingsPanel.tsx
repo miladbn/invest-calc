@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import type { InvestmentInputs } from '../lib/calculator';
 import { millionToToman } from '../lib/calculator';
-import { LIMITS, parseNumber, type InputDraft, type InputErrors } from '../lib/inputs';
+import { LIMITS, parseNumber, type InputDraft, type InputErrors, type NumericInputKey } from '../lib/inputs';
 import { formatCompactToman, formatDuration, formatNumber, formatToman } from '../lib/format';
 import { IconReset, IconSave } from './Icons';
 
@@ -9,7 +9,7 @@ interface Props {
   draft: InputDraft;
   errors: InputErrors;
   inputs: InvestmentInputs;
-  onChange: (key: keyof InvestmentInputs, value: string) => void;
+  onChange: (key: NumericInputKey, value: string) => void;
   onReset: () => void;
   onSave: () => void;
 }

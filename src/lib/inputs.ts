@@ -14,10 +14,13 @@ export const LIMITS = {
   unitPrice: { min: 1_000, max: 1_000_000_000_000 },
 } as const;
 
-/** Raw text values as typed in the form (may contain Persian digits and separators). */
-export type InputDraft = Record<keyof InvestmentInputs, string>;
+/** The five numeric settings typed into the settings form. */
+export type NumericInputKey = Exclude<keyof InvestmentInputs, 'extraDeposits'>;
 
-export type InputErrors = Partial<Record<keyof InvestmentInputs, string>>;
+/** Raw text values as typed in the form (may contain Persian digits and separators). */
+export type InputDraft = Record<NumericInputKey, string>;
+
+export type InputErrors = Partial<Record<NumericInputKey, string>>;
 
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
@@ -67,7 +70,7 @@ export function validateDraft(draft: InputDraft): { inputs: InvestmentInputs | n
     unitPrice: parseNumber(draft.unitPrice),
   };
 
-  const need = (key: keyof InvestmentInputs) => {
+  const need = (key: NumericInputKey) => {
     if (draft[key].trim() === '') {
       errors[key] = 'این فیلد الزامی است';
       return false;
@@ -82,7 +85,7 @@ export function validateDraft(draft: InputDraft): { inputs: InvestmentInputs | n
     }
     return true;
   };
-  const integer = (key: keyof InvestmentInputs) => {
+  const integer = (key: NumericInputKey) => {
     if (!Number.isInteger(v[key])) {
       errors[key] = 'باید عدد صحیح باشد';
       return false;
@@ -131,7 +134,7 @@ export function validateDraft(draft: InputDraft): { inputs: InvestmentInputs | n
 export function sanitizeInputs(raw: unknown): InvestmentInputs | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  const keys: (keyof InvestmentInputs)[] = [
+  const keys: NumericInputKey[] = [
     'monthlyInvestmentMillion',
     'depositMonths',
     'totalYears',

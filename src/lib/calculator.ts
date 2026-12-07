@@ -5,6 +5,15 @@
  * (no floating-point drift). UI code converts to Number only for charts.
  */
 
+/** A one-time extra deposit made in a specific month, on top of the regular monthly deposit. */
+export interface ExtraDeposit {
+  id: string;
+  /** 1-based month index across the whole horizon. */
+  month: number;
+  /** Amount in MILLION toman. */
+  amountMillion: number;
+}
+
 export interface InvestmentInputs {
   /** Monthly deposit in MILLION toman (e.g. 2 → 2,000,000 toman). May have decimals. */
   monthlyInvestmentMillion: number;
@@ -16,6 +25,8 @@ export interface InvestmentInputs {
   profitPerUnit: number;
   /** Price of one unit, in toman. */
   unitPrice: number;
+  /** One-time extra deposits; entries outside the horizon are ignored. */
+  extraDeposits?: ExtraDeposit[];
 }
 
 export interface MonthRecord {
@@ -25,8 +36,12 @@ export interface MonthRecord {
   year: number;
   /** 1..12 within the year. */
   monthOfYear: number;
-  /** Deposit made this month (toman). */
+  /** Total deposit made this month: regular + extra (toman). */
   contribution: bigint;
+  /** Regular monthly deposit part of this month's deposit. */
+  regularContribution: bigint;
+  /** One-time extra deposit(s) made this month. */
+  extraContribution: bigint;
   /** Units bought from deposit (+ carried deposit remainder). */
   unitsFromContribution: bigint;
   /** Units that produced profit this month. */
@@ -56,6 +71,8 @@ export interface MonthRecord {
 export interface SimulationSummary {
   months: number;
   totalContributed: bigint;
+  /** Part of totalContributed that came from one-time extra deposits. */
+  totalExtraContributed: bigint;
   totalUnits: bigint;
   unitsFromContributionTotal: bigint;
   unitsFromProfitTotal: bigint;
@@ -80,17 +97,29 @@ export function millionToToman(million: number): bigint {
   return BigInt(Math.round(million * MILLION));
 }
 
+/** Sums extra deposits per month (toman), ignoring months outside 1..totalMonths. */
+export function extraDepositsByMonth(extras: ExtraDeposit[] | undefined, totalMonths: number): Map<number, bigint> {
+  const map = new Map<number, bigint>();
+  for (const e of extras ?? []) {
+    if (e.month < 1 || e.month > totalMonths) continue;
+    map.set(e.month, (map.get(e.month) ?? 0n) + millionToToman(e.amountMillion));
+  }
+  return map;
+}
+
 /** Runs the month-by-month simulation exactly as specified. Assumes validated inputs. */
 export function simulate(inputs: InvestmentInputs): SimulationResult {
   const unitPrice = BigInt(inputs.unitPrice);
   const profitPerUnit = BigInt(inputs.profitPerUnit);
   const monthlyDeposit = millionToToman(inputs.monthlyInvestmentMillion);
   const totalMonths = inputs.totalYears * 12;
+  const extras = extraDepositsByMonth(inputs.extraDeposits, totalMonths);
 
   let totalUnits = 0n;
   let contributionRemainder = 0n;
   let profitReserve = 0n;
   let cumulativeContribution = 0n;
+  let totalExtraContributed = 0n;
   let cumulativeProfit = 0n;
   let unitsFromContributionTotal = 0n;
   let unitsFromProfitTotal = 0n;
@@ -98,9 +127,12 @@ export function simulate(inputs: InvestmentInputs): SimulationResult {
   const records: MonthRecord[] = [];
 
   for (let month = 1; month <= totalMonths; month++) {
-    // Step 1: deposit
-    const contribution = month <= inputs.depositMonths ? monthlyDeposit : 0n;
+    // Step 1: deposit (regular deposit while within depositMonths, plus any one-time extra)
+    const regularContribution = month <= inputs.depositMonths ? monthlyDeposit : 0n;
+    const extraContribution = extras.get(month) ?? 0n;
+    const contribution = regularContribution + extraContribution;
     cumulativeContribution += contribution;
+    totalExtraContributed += extraContribution;
 
     // Step 2: buy units from deposit (deposit remainder kept separately)
     const contributionTotal = contribution + contributionRemainder;
@@ -136,6 +168,8 @@ export function simulate(inputs: InvestmentInputs): SimulationResult {
       year: Math.ceil(month / 12),
       monthOfYear: ((month - 1) % 12) + 1,
       contribution,
+      regularContribution,
+      extraContribution,
       unitsFromContribution,
       activeUnits,
       monthlyProfit,
@@ -157,6 +191,7 @@ export function simulate(inputs: InvestmentInputs): SimulationResult {
     summary: {
       months: totalMonths,
       totalContributed: cumulativeContribution,
+      totalExtraContributed,
       totalUnits,
       unitsFromContributionTotal,
       unitsFromProfitTotal,

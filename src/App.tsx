@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { millionToToman, simulate, type InvestmentInputs } from './lib/calculator';
-import { DEFAULT_INPUTS, inputsToDraft, validateDraft, type InputDraft } from './lib/inputs';
+import { DEFAULT_INPUTS, inputsToDraft, validateDraft, type InputDraft, type NumericInputKey } from './lib/inputs';
 import { formatNumber, formatToman } from './lib/format';
 import { exportCsv, exportExcel } from './lib/exporters';
 import { loadCurrentInputs, loadScenarios, newId, saveCurrentInputs, saveScenarios, type SavedScenario } from './lib/storage';
@@ -39,7 +39,7 @@ export default function App() {
     if (v.inputs) setInputs(v.inputs);
   }, []);
 
-  const handleChange = (key: keyof InvestmentInputs, value: string) => applyDraft({ ...draft, [key]: value });
+  const handleChange = (key: NumericInputKey, value: string) => applyDraft({ ...draft, [key]: value });
 
   const handleReset = () => {
     applyDraft(inputsToDraft(DEFAULT_INPUTS));
