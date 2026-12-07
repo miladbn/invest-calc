@@ -228,6 +228,8 @@ export default function App() {
           onInflation={setInflationPercent}
           open={advancedOpen}
           onToggle={setAdvancedOpen}
+          monthlyInvestmentMillion={settings.monthlyInvestmentMillion}
+          depositMonths={settings.depositMonths}
         />
 
         <CashFlows

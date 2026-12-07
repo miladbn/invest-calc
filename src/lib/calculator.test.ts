@@ -252,6 +252,15 @@ describe('yearly deposit increase', () => {
     expect(summary.totalContributed).toBe(12n * (2_000_000n + 2_400_000n + 2_880_000n));
   });
 
+  it('100% means the monthly deposit doubles every year (2 → 4 → 8 million)', () => {
+    const { records, summary } = simulate({ ...base, depositMonths: 36, depositGrowthPercent: 100 });
+    expect(records[0].regularContribution).toBe(2_000_000n);
+    expect(records[12].regularContribution).toBe(4_000_000n);
+    expect(records[24].regularContribution).toBe(8_000_000n);
+    expect(records[36].regularContribution).toBe(0n); // deposits stop after month 36
+    expect(summary.totalContributed).toBe(12n * (2_000_000n + 4_000_000n + 8_000_000n));
+  });
+
   it('0% growth gives the reference result', () => {
     expect(simulate({ ...base, depositGrowthPercent: 0 }).summary.totalUnits).toBe(18_130n);
   });

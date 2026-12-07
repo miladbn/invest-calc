@@ -41,7 +41,11 @@ export function StatCards({ summary, inputs, inflationPercent = 0 }: Props) {
         footer={
           [
             `${formatNumber(inputs.depositMonths)} ماه × ${formatDecimal(inputs.monthlyInvestmentMillion)} میلیون`,
-            inputs.depositGrowthPercent ? `با ${formatDecimal(inputs.depositGrowthPercent)}٪ افزایش سالانه` : '',
+            inputs.depositGrowthPercent === 100
+              ? 'با دو برابر شدن هر سال'
+              : inputs.depositGrowthPercent
+                ? `با ${formatDecimal(inputs.depositGrowthPercent)}٪ افزایش سالانه`
+                : '',
             summary.totalExtraContributed > 0n ? `+ ${formatCompactToman(summary.totalExtraContributed)} واریزی اضافه` : '',
           ]
             .filter(Boolean)
