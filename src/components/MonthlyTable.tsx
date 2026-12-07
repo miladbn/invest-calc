@@ -1,32 +1,47 @@
 import { useMemo, useState } from 'react';
+import { oneOf, usePersistentState } from '../hooks/usePersistentState';
 import type { MonthRecord } from '../lib/calculator';
 import { COLUMNS, cellValue, type ColumnKey } from '../lib/columns';
 import { formatNumber } from '../lib/format';
 import { normalizeNumericText } from '../lib/inputs';
-import { IconChevron, IconSearch, IconSort } from './Icons';
+import { IconChevron, IconPlus, IconSearch, IconSort } from './Icons';
 
 interface Props {
   records: MonthRecord[];
   depositMonths: number;
+  /** Opens the extra-deposit form for the given month. */
+  onAddExtra?: (month: number) => void;
 }
 
-type RowFilter = 'all' | 'deposit' | 'profitPurchase' | 'noDeposit';
+type RowFilter = 'all' | 'deposit' | 'extra' | 'profitPurchase' | 'noDeposit';
 
 const ROW_FILTERS: { value: RowFilter; label: string }[] = [
   { value: 'all', label: 'همه ماه‌ها' },
   { value: 'deposit', label: 'ماه‌های واریز' },
-  { value: 'noDeposit', label: 'پس از توقف واریز' },
+  { value: 'extra', label: 'واریزی اضافه' },
+  { value: 'noDeposit', label: 'بدون واریز' },
   { value: 'profitPurchase', label: 'خرید واحد از سود' },
 ];
 
-const SUM_KEYS: ColumnKey[] = ['contribution', 'unitsFromContribution', 'monthlyProfit', 'unitsFromProfit'];
+const SUM_KEYS: ColumnKey[] = ['contribution', 'extraContribution', 'unitsFromContribution', 'monthlyProfit', 'unitsFromProfit'];
 
-export function MonthlyTable({ records, depositMonths }: Props) {
+export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
   const totalYears = records.length ? records[records.length - 1].year : 0;
-  const [year, setYear] = useState<number | 'all'>('all');
+  const [year, setYear] = usePersistentState<number | 'all'>('table-year', 'all', (raw) =>
+    raw === 'all' || (typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= 30) ? (raw as number | 'all') : null,
+  );
   const [query, setQuery] = useState('');
-  const [rowFilter, setRowFilter] = useState<RowFilter>('all');
-  const [sort, setSort] = useState<{ key: ColumnKey; dir: 'asc' | 'desc' }>({ key: 'month', dir: 'asc' });
+  const [rowFilter, setRowFilter] = usePersistentState<RowFilter>(
+    'table-filter',
+    'all',
+    oneOf<RowFilter>('all', 'deposit', 'extra', 'profitPurchase', 'noDeposit'),
+  );
+  const [sort, setSort] = usePersistentState<{ key: ColumnKey; dir: 'asc' | 'desc' }>('table-sort', { key: 'month', dir: 'asc' }, (raw) => {
+    const r = raw as { key?: unknown; dir?: unknown } | null;
+    return r && COLUMNS.some((c) => c.key === r.key) && (r.dir === 'asc' || r.dir === 'desc')
+      ? { key: r.key as ColumnKey, dir: r.dir }
+      : null;
+  });
 
   const activeYear = year !== 'all' && year > totalYears ? 'all' : year;
 
@@ -35,6 +50,7 @@ export function MonthlyTable({ records, depositMonths }: Props) {
     let list = records;
     if (activeYear !== 'all') list = list.filter((r) => r.year === activeYear);
     if (rowFilter === 'deposit') list = list.filter((r) => r.contribution > 0n);
+    if (rowFilter === 'extra') list = list.filter((r) => r.extraContribution > 0n);
     if (rowFilter === 'noDeposit') list = list.filter((r) => r.contribution === 0n);
     if (rowFilter === 'profitPurchase') list = list.filter((r) => r.unitsFromProfit > 0n);
     if (q) list = list.filter((r) => COLUMNS.some((c) => cellValue(r, c.key).toString().includes(q)));
@@ -142,7 +158,7 @@ export function MonthlyTable({ records, depositMonths }: Props) {
       </div>
 
       <div className="print-table-scroll max-h-[640px] overflow-auto">
-        <table className="tabular w-full min-w-[1100px] border-separate border-spacing-0 text-sm">
+        <table className="tabular w-full min-w-[1200px] border-separate border-spacing-0 text-sm">
           <thead className="sticky top-0 z-10">
             <tr>
               {COLUMNS.map((c) => {
@@ -173,7 +189,7 @@ export function MonthlyTable({ records, depositMonths }: Props) {
             {rows.map((r) => (
               <tr
                 key={r.month}
-                className={`transition-colors hover:bg-blue-50/60 ${r.month === depositMonths ? 'shadow-[inset_0_-2px_0_#93c5fd]' : ''} ${
+                className={`group transition-colors hover:bg-blue-50/60 ${r.extraContribution > 0n ? 'bg-blue-50/40' : ''} ${r.month === depositMonths ? 'shadow-[inset_0_-2px_0_#93c5fd]' : ''} ${
                   r.monthOfYear === 12 ? '[&>td]:border-b-slate-200' : ''
                 }`}
               >
@@ -193,7 +209,22 @@ export function MonthlyTable({ records, depositMonths }: Props) {
                   const emph = c.key === 'unitsFromProfit' && !zero ? 'font-bold' : '';
                   return (
                     <td key={c.key} className={`whitespace-nowrap border-b border-slate-100 px-3 py-2 ${tone} ${emph}`}>
-                      {formatNumber(v)}
+                      {c.key === 'month' && onAddExtra ? (
+                        <span className="flex items-center justify-between gap-2">
+                          {formatNumber(v)}
+                          <button
+                            type="button"
+                            onClick={() => onAddExtra(r.month)}
+                            title={`واریزی اضافه در ماه ${r.month}`}
+                            aria-label={`افزودن واریزی اضافه در ماه ${r.month}`}
+                            className="no-print grid size-6 place-items-center rounded-md text-blue-600 opacity-0 ring-1 ring-blue-200 transition group-hover:opacity-100 hover:bg-blue-600 hover:text-white focus-visible:opacity-100"
+                          >
+                            <IconPlus />
+                          </button>
+                        </span>
+                      ) : (
+                        formatNumber(v)
+                      )}
                     </td>
                   );
                 })}

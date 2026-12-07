@@ -85,7 +85,10 @@ export async function buildWorkbook(records: MonthRecord[], summary: SimulationS
     ['سود ماهانه هر واحد', inputs.profitPerUnit, 'تومان'],
     ['قیمت هر واحد', inputs.unitPrice, 'تومان'],
     null,
+    ['تعداد واریزی‌های اضافه', inputs.extraDeposits?.length ?? 0, 'مورد'],
+    null,
     ['کل سرمایه پرداخت‌شده', summary.totalContributed, 'تومان'],
+    ['  از این مبلغ، واریزی‌های اضافه', summary.totalExtraContributed, 'تومان'],
     ['تعداد کل واحدها', summary.totalUnits, 'واحد'],
     ['واحدهای خریداری‌شده از واریزی', summary.unitsFromContributionTotal, 'واحد'],
     ['واحدهای خریداری‌شده از سود', summary.unitsFromProfitTotal, 'واحد'],
@@ -102,6 +105,19 @@ export async function buildWorkbook(records: MonthRecord[], summary: SimulationS
   }
   ss.addRow({});
   ss.addRow({ k: 'این نتایج با فرض ثابت ماندن نرخ سود و قیمت واحد محاسبه شده‌اند و تضمین سود واقعی نیستند.' });
+
+  if (inputs.extraDeposits?.length) {
+    const xs = wb.addWorksheet('واریزی‌های اضافه', { views: [{ rightToLeft: true }] });
+    xs.columns = [
+      { header: 'ماه', key: 'm', width: 10 },
+      { header: 'سال', key: 'y', width: 10 },
+      { header: 'مبلغ (تومان)', key: 'a', width: 22, style: { numFmt: '#,##0' } },
+    ];
+    xs.getRow(1).font = headerFont;
+    xs.getRow(1).fill = headerFill;
+    for (const e of [...inputs.extraDeposits].sort((a, b) => a.month - b.month))
+      xs.addRow({ m: e.month, y: Math.ceil(e.month / 12), a: toCell(millionToToman(e.amountMillion)) });
+  }
 
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }

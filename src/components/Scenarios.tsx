@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { numberArray, oneOf, stringArray, usePersistentState } from '../hooks/usePersistentState';
 import { CartesianGrid, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
 import { simulate, type InvestmentInputs, type SimulationSummary } from '../lib/calculator';
 import { formatAxis, formatCompact, formatCompactToman, formatNumber } from '../lib/format';
@@ -33,10 +34,14 @@ interface Props {
 }
 
 export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
-  const [amounts, setAmounts] = useState<number[]>([2, 3, 5, 10]);
+  const [amounts, setAmounts] = usePersistentState<number[]>(
+    'compare-amounts',
+    [2, 3, 5, 10],
+    numberArray(LIMITS.monthlyInvestmentMillion.min, LIMITS.monthlyInvestmentMillion.max, MAX_COMPARE),
+  );
   const [newAmount, setNewAmount] = useState('');
-  const [selected, setSelected] = useState<string[]>([]);
-  const [metric, setMetric] = useState<Metric>('nextMonthlyProfit');
+  const [selected, setSelected] = usePersistentState<string[]>('compare-selected', [], stringArray);
+  const [metric, setMetric] = usePersistentState<Metric>('compare-metric', 'nextMonthlyProfit', oneOf<Metric>('nextMonthlyProfit', 'totalAssets', 'totalUnits'));
 
   const validSelected = selected.filter((id) => scenarios.some((s) => s.id === id));
 
@@ -103,7 +108,8 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
           <h3 className="font-semibold text-slate-900">مقایسه مبالغ ماهانه</h3>
           <p className="mt-0.5 text-xs leading-6 text-slate-500">
             سایر پارامترها از تنظیمات فعلی گرفته می‌شوند ({formatNumber(current.depositMonths)} ماه واریز،{' '}
-            {formatNumber(current.totalYears)} سال).
+            {formatNumber(current.totalYears)} سال
+            {!!current.extraDeposits?.length && `، همراه با ${formatNumber(current.extraDeposits.length)} واریزی اضافه`}).
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {amounts.map((a) => {
@@ -179,6 +185,7 @@ export function Scenarios({ current, scenarios, onLoad, onDelete }: Props) {
                         {formatNumber(s.inputs.monthlyInvestmentMillion)} میلیون × {formatNumber(s.inputs.depositMonths)} ماه ·{' '}
                         {formatNumber(s.inputs.totalYears)} سال · سود واحد {formatNumber(s.inputs.profitPerUnit)} · قیمت{' '}
                         {formatCompact(s.inputs.unitPrice)}
+                        {!!s.inputs.extraDeposits?.length && ` · ${formatNumber(s.inputs.extraDeposits.length)} واریزی اضافه`}
                       </p>
                     </div>
                     <button

@@ -1,4 +1,4 @@
-import type { InvestmentInputs } from './calculator';
+import type { ExtraDeposit, InvestmentInputs } from './calculator';
 
 export const DEFAULT_INPUTS: InvestmentInputs = {
   monthlyInvestmentMillion: 2,
@@ -14,10 +14,13 @@ export const LIMITS = {
   unitPrice: { min: 1_000, max: 1_000_000_000_000 },
 } as const;
 
-/** Raw text values as typed in the form (may contain Persian digits and separators). */
-export type InputDraft = Record<keyof InvestmentInputs, string>;
+/** The five numeric settings typed into the settings form. */
+export type NumericInputKey = Exclude<keyof InvestmentInputs, 'extraDeposits'>;
 
-export type InputErrors = Partial<Record<keyof InvestmentInputs, string>>;
+/** Raw text values as typed in the form (may contain Persian digits and separators). */
+export type InputDraft = Record<NumericInputKey, string>;
+
+export type InputErrors = Partial<Record<NumericInputKey, string>>;
 
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
@@ -67,7 +70,7 @@ export function validateDraft(draft: InputDraft): { inputs: InvestmentInputs | n
     unitPrice: parseNumber(draft.unitPrice),
   };
 
-  const need = (key: keyof InvestmentInputs) => {
+  const need = (key: NumericInputKey) => {
     if (draft[key].trim() === '') {
       errors[key] = 'این فیلد الزامی است';
       return false;
@@ -82,7 +85,7 @@ export function validateDraft(draft: InputDraft): { inputs: InvestmentInputs | n
     }
     return true;
   };
-  const integer = (key: keyof InvestmentInputs) => {
+  const integer = (key: NumericInputKey) => {
     if (!Number.isInteger(v[key])) {
       errors[key] = 'باید عدد صحیح باشد';
       return false;
@@ -127,11 +130,52 @@ export function validateDraft(draft: InputDraft): { inputs: InvestmentInputs | n
   return { inputs: v, errors };
 }
 
+export const MAX_EXTRA_DEPOSITS = 360;
+
+/** Validates a month + amount (million toman) typed into the extra-deposit form. */
+export function validateExtraDeposit(
+  monthText: string,
+  amountText: string,
+  totalMonths: number,
+): { value: Omit<ExtraDeposit, 'id'> | null; errors: { month?: string; amount?: string } } {
+  const errors: { month?: string; amount?: string } = {};
+  const month = parseNumber(monthText);
+  const amount = parseNumber(amountText);
+
+  if (monthText.trim() === '') errors.month = 'ماه را وارد کنید';
+  else if (!Number.isInteger(month)) errors.month = 'شماره ماه باید عدد صحیح باشد';
+  else if (month < 1 || month > totalMonths) errors.month = `ماه باید بین ۱ تا ${fa(totalMonths)} باشد`;
+
+  const { min, max } = LIMITS.monthlyInvestmentMillion;
+  if (amountText.trim() === '') errors.amount = 'مبلغ را وارد کنید';
+  else if (Number.isNaN(amount)) errors.amount = 'یک عدد معتبر وارد کنید';
+  else if (amount < min) errors.amount = 'مبلغ باید بیشتر از صفر باشد';
+  else if (amount > max) errors.amount = `حداکثر ${fa(max)} میلیون تومان`;
+  else if (Math.abs(amount * 1_000_000 - Math.round(amount * 1_000_000)) > 1e-6) errors.amount = 'حداکثر ۶ رقم اعشار';
+
+  if (errors.month || errors.amount) return { value: null, errors };
+  return { value: { month, amountMillion: amount }, errors };
+}
+
+/** Keeps only well-formed extra deposits (from storage or imports). */
+export function sanitizeExtraDeposits(raw: unknown): ExtraDeposit[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ExtraDeposit[] = [];
+  for (const item of raw.slice(0, MAX_EXTRA_DEPOSITS)) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const { value } = validateExtraDeposit(String(r.month ?? ''), String(r.amountMillion ?? ''), LIMITS.totalYears.max * 12);
+    if (!value) continue;
+    out.push({ id: typeof r.id === 'string' && r.id ? r.id : `x-${out.length}-${value.month}`, ...value });
+  }
+  return out;
+}
+
 /** Sanitises inputs loaded from storage; returns null if they are not valid. */
 export function sanitizeInputs(raw: unknown): InvestmentInputs | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  const keys: (keyof InvestmentInputs)[] = [
+  const keys: NumericInputKey[] = [
     'monthlyInvestmentMillion',
     'depositMonths',
     'totalYears',
@@ -143,5 +187,8 @@ export function sanitizeInputs(raw: unknown): InvestmentInputs | null {
     if (typeof r[k] !== 'number' && typeof r[k] !== 'string') return null;
     draft[k] = String(r[k]);
   }
-  return validateDraft(draft).inputs;
+  const inputs = validateDraft(draft).inputs;
+  if (!inputs) return null;
+  const extraDeposits = sanitizeExtraDeposits(r.extraDeposits);
+  return extraDeposits.length ? { ...inputs, extraDeposits } : inputs;
 }
