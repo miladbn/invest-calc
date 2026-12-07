@@ -5,10 +5,16 @@ import {
   inputsToDraft,
   normalizeNumericText,
   parseNumber,
+  advancedToDraft,
+  DEFAULT_ADVANCED,
+  sanitizeAdvanced,
   sanitizeExtraDeposits,
   sanitizeInputs,
+  sanitizeRecurringDeposits,
+  validateAdvanced,
   validateDraft,
   validateExtraDeposit,
+  validateRecurring,
 } from './inputs';
 
 const base: InvestmentInputs = { ...DEFAULT_INPUTS };
@@ -421,5 +427,73 @@ describe('extra deposit validation and storage', () => {
     const saved = JSON.parse(JSON.stringify({ ...DEFAULT_INPUTS, extraDeposits: [{ id: 'a', month: 2, amountMillion: 2 }] }));
     expect(sanitizeInputs(saved)?.extraDeposits).toEqual([{ id: 'a', month: 2, amountMillion: 2 }]);
     expect(sanitizeInputs(DEFAULT_INPUTS)?.extraDeposits).toBeUndefined();
+  });
+});
+
+describe('advanced settings validation', () => {
+  const d = advancedToDraft(DEFAULT_ADVANCED);
+  it('defaults are valid and empty means 0', () => {
+    expect(validateAdvanced(d, 360).value).toEqual(DEFAULT_ADVANCED);
+    expect(validateAdvanced({ ...d, depositGrowthPercent: '' }, 360).value?.depositGrowthPercent).toBe(0);
+  });
+  it('accepts valid values incl. negative price change', () => {
+    expect(validateAdvanced({ ...d, depositGrowthPercent: '۲۰', unitPriceGrowthPercent: '-10', payoutFromMonth: '241' }, 360).value).toEqual({
+      depositGrowthPercent: 20,
+      unitPriceGrowthPercent: -10,
+      profitGrowthPercent: 0,
+      payoutFromMonth: 241,
+    });
+  });
+  it('rejects out-of-range values', () => {
+    expect(validateAdvanced({ ...d, depositGrowthPercent: '-5' }, 360).errors.depositGrowthPercent).toBeTruthy();
+    expect(validateAdvanced({ ...d, unitPriceGrowthPercent: '-60' }, 360).errors.unitPriceGrowthPercent).toBeTruthy();
+    expect(validateAdvanced({ ...d, profitGrowthPercent: '1.234' }, 360).errors.profitGrowthPercent).toBeTruthy();
+    expect(validateAdvanced({ ...d, payoutFromMonth: '400' }, 360).errors.payoutFromMonth).toBeTruthy();
+  });
+  it('sanitizeAdvanced keeps good fields and drops bad ones', () => {
+    expect(sanitizeAdvanced({ depositGrowthPercent: 10, profitGrowthPercent: 'x', payoutFromMonth: 999 })).toEqual({
+      ...DEFAULT_ADVANCED,
+      depositGrowthPercent: 10,
+    });
+    expect(sanitizeAdvanced(null)).toEqual(DEFAULT_ADVANCED);
+  });
+});
+
+describe('recurring deposit validation', () => {
+  it('accepts a yearly bonus with and without an end month', () => {
+    expect(validateRecurring('10', '12', '12', '', 360).value).toEqual({ amountMillion: 10, startMonth: 12, intervalMonths: 12 });
+    expect(validateRecurring('1', '1', '3', '30', 360).value).toEqual({ amountMillion: 1, startMonth: 1, intervalMonths: 3, endMonth: 30 });
+  });
+  it('rejects bad values', () => {
+    expect(validateRecurring('0', '1', '1', '', 360).errors.amount).toBeTruthy();
+    expect(validateRecurring('1', '0', '1', '', 360).errors.start).toBeTruthy();
+    expect(validateRecurring('1', '1', '0', '', 360).errors.interval).toBeTruthy();
+    expect(validateRecurring('1', '10', '1', '5', 360).errors.end).toBeTruthy();
+  });
+  it('sanitises stored recurring deposits', () => {
+    const out = sanitizeRecurringDeposits([{ id: 'a', amountMillion: 5, startMonth: 12, intervalMonths: 12 }, { amountMillion: 5 }]);
+    expect(out).toEqual([{ id: 'a', amountMillion: 5, startMonth: 12, intervalMonths: 12 }]);
+  });
+});
+
+describe('sanitizeInputs with all features', () => {
+  it('round-trips every optional field and ignores unknown junk', () => {
+    const full: InvestmentInputs = {
+      ...DEFAULT_INPUTS,
+      depositGrowthPercent: 10,
+      unitPriceGrowthPercent: -5,
+      profitGrowthPercent: 3,
+      payoutFromMonth: 300,
+      extraDeposits: [{ id: 'x', month: 2, amountMillion: 2 }],
+      recurringDeposits: [{ id: 'r', amountMillion: 10, startMonth: 12, intervalMonths: 12 }],
+      withdrawals: [{ id: 'w', month: 100, amountMillion: 5 }],
+    };
+    expect(sanitizeInputs(JSON.parse(JSON.stringify({ ...full, junk: 1 })))).toEqual(full);
+  });
+  it('old saved data without the new fields still loads', () => {
+    expect(sanitizeInputs({ monthlyInvestmentMillion: 3, depositMonths: 30, totalYears: 30, profitPerUnit: 16666, unitPrice: 1000000 })).toEqual({
+      ...DEFAULT_INPUTS,
+      monthlyInvestmentMillion: 3,
+    });
   });
 });
