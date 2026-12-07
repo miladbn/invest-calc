@@ -1,6 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { millionToToman, simulate, type ExtraDeposit, type InvestmentInputs } from './lib/calculator';
-import { DEFAULT_INPUTS, inputsToDraft, validateDraft, type InputDraft, type NumericInputKey } from './lib/inputs';
+import {
+  advancedToDraft,
+  DEFAULT_ADVANCED,
+  DEFAULT_INPUTS,
+  inputsToDraft,
+  sanitizeAdvanced,
+  validateAdvanced,
+  validateDraft,
+  type AdvancedDraft,
+  type AdvancedKey,
+  type AdvancedSettings as AdvancedValues,
+  type InputDraft,
+  type NumericInputKey,
+} from './lib/inputs';
+import { currentJalaliMonth, isValidJalaliMonth, type JalaliMonth } from './lib/jalali';
 import { formatNumber, formatToman } from './lib/format';
 import { exportCsv, exportExcel } from './lib/exporters';
 import { loadCurrentInputs, loadScenarios, newId, saveCurrentInputs, saveScenarios, type SavedScenario } from './lib/storage';
@@ -11,19 +25,37 @@ import { MonthlyTable } from './components/MonthlyTable';
 import { Scenarios } from './components/Scenarios';
 import { SaveDialog } from './components/SaveDialog';
 import { ExtraDeposits, type ExtraDepositsHandle } from './components/ExtraDeposits';
+import { AdvancedSettings } from './components/AdvancedSettings';
 import { IconDownload, IconInfo, IconPrint } from './components/Icons';
 import { oneOf, usePersistentState } from './hooks/usePersistentState';
 
 export default function App() {
   const [initial] = useState<InvestmentInputs>(() => loadCurrentInputs() ?? DEFAULT_INPUTS);
   const [draft, setDraft] = useState<InputDraft>(() => inputsToDraft(initial));
-  /** The five numeric settings (last valid values). */
-  const [settings, setSettings] = useState<InvestmentInputs>(() => ({ ...initial, extraDeposits: undefined }));
+  /** The five core numeric settings (last valid values). */
+  const [settings, setSettings] = useState<InvestmentInputs>(() => validateDraft(inputsToDraft(initial)).inputs ?? DEFAULT_INPUTS);
   const [extras, setExtras] = useState<ExtraDeposit[]>(() => initial.extraDeposits ?? []);
-  const inputs = useMemo<InvestmentInputs>(
-    () => (extras.length ? { ...settings, extraDeposits: extras } : settings),
-    [settings, extras],
+
+  // Advanced settings: yearly changes and payout phase
+  const [advancedDraft, setAdvancedDraft] = useState<AdvancedDraft>(() => advancedToDraft(sanitizeAdvanced(initial)));
+  const advancedCheck = useMemo(() => validateAdvanced(advancedDraft, settings.totalYears * 12), [advancedDraft, settings.totalYears]);
+  const lastAdvanced = useRef<AdvancedValues>(sanitizeAdvanced(initial));
+  if (advancedCheck.value) lastAdvanced.current = advancedCheck.value;
+  const advanced = advancedCheck.value ?? lastAdvanced.current;
+  const [advancedOpen, setAdvancedOpen] = usePersistentState('advanced-open', false, (r) => (typeof r === 'boolean' ? r : null));
+
+  // Display settings: calendar start and inflation
+  const [startDate, setStartDate] = usePersistentState<JalaliMonth>('start-date', currentJalaliMonth(), (r) => (isValidJalaliMonth(r) ? r : null));
+  const [inflationPercent, setInflationPercent] = usePersistentState<number>('inflation', 0, (r) =>
+    typeof r === 'number' && r >= 0 && r <= 100 ? r : null,
   );
+
+  const inputs = useMemo<InvestmentInputs>(() => {
+    const out: InvestmentInputs = { ...settings };
+    for (const key of Object.keys(advanced) as AdvancedKey[]) if (advanced[key]) out[key] = advanced[key];
+    if (extras.length) out.extraDeposits = extras;
+    return out;
+  }, [settings, advanced, extras]);
   const extrasRef = useRef<ExtraDepositsHandle>(null);
   const [granularity, setGranularity] = usePersistentState<Granularity>('granularity', 'yearly', oneOf('yearly', 'monthly'));
   const [scenarios, setScenarios] = useState<SavedScenario[]>(() => loadScenarios());
@@ -52,11 +84,13 @@ export default function App() {
 
   const handleReset = () => {
     applyDraft(inputsToDraft(DEFAULT_INPUTS));
+    setAdvancedDraft(advancedToDraft(DEFAULT_ADVANCED));
     setToast('تنظیمات به مقادیر پیش‌فرض بازگشت');
   };
 
   const handleLoad = (s: SavedScenario) => {
     applyDraft(inputsToDraft(s.inputs));
+    setAdvancedDraft(advancedToDraft(sanitizeAdvanced(s.inputs)));
     setExtras(s.inputs.extraDeposits ?? []);
     setToast(`سناریوی «${s.name}» بارگذاری شد`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -80,7 +114,7 @@ export default function App() {
     }
   };
 
-  const hasErrors = Object.keys(errors).length > 0;
+  const hasErrors = Object.keys(errors).length > 0 || !advancedCheck.value;
   const defaultScenarioName = `${formatNumber(inputs.monthlyInvestmentMillion)} میلیون × ${formatNumber(inputs.depositMonths)} ماه — ${formatNumber(inputs.totalYears)} سال`;
 
   return (
@@ -124,6 +158,19 @@ export default function App() {
           onChange={handleChange}
           onReset={handleReset}
           onSave={() => setSaveOpen(true)}
+        />
+
+        <AdvancedSettings
+          draft={advancedDraft}
+          errors={advancedCheck.errors}
+          onChange={(key, value) => setAdvancedDraft((d) => ({ ...d, [key]: value }))}
+          totalMonths={settings.totalYears * 12}
+          startDate={startDate}
+          onStartDate={setStartDate}
+          inflationPercent={inflationPercent}
+          onInflation={setInflationPercent}
+          open={advancedOpen}
+          onToggle={setAdvancedOpen}
         />
 
         <ExtraDeposits

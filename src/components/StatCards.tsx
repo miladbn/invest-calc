@@ -35,9 +35,13 @@ export function StatCards({ summary, inputs }: Props) {
         format={money}
         unit="تومان"
         footer={
-          summary.totalExtraContributed > 0n
-            ? `${formatNumber(inputs.depositMonths)} ماه × ${formatNumber(inputs.monthlyInvestmentMillion)} میلیون + ${formatCompactToman(summary.totalExtraContributed)} واریزی اضافه`
-            : `${formatNumber(inputs.depositMonths)} ماه × ${formatNumber(inputs.monthlyInvestmentMillion)} میلیون تومان`
+          [
+            `${formatNumber(inputs.depositMonths)} ماه × ${formatNumber(inputs.monthlyInvestmentMillion)} میلیون`,
+            inputs.depositGrowthPercent ? `با ${formatNumber(inputs.depositGrowthPercent)}٪ افزایش سالانه` : '',
+            summary.totalExtraContributed > 0n ? `+ ${formatCompactToman(summary.totalExtraContributed)} واریزی اضافه` : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
         }
       />
       <StatCard
