@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { millionToToman, simulate, type InvestmentInputs } from './calculator';
-import { DEFAULT_INPUTS, normalizeNumericText, parseNumber, validateDraft, inputsToDraft } from './inputs';
+import {
+  DEFAULT_INPUTS,
+  inputsToDraft,
+  normalizeNumericText,
+  parseNumber,
+  sanitizeExtraDeposits,
+  sanitizeInputs,
+  validateDraft,
+  validateExtraDeposit,
+} from './inputs';
 
 const base: InvestmentInputs = { ...DEFAULT_INPUTS };
 
@@ -235,5 +244,43 @@ describe('input handling', () => {
     expect(validateDraft({ ...d, profitPerUnit: '2000000' }).errors.profitPerUnit).toBeTruthy();
     expect(validateDraft({ ...d, unitPrice: '' }).errors.unitPrice).toBeTruthy();
     expect(validateDraft({ ...d, unitPrice: '0' }).errors.unitPrice).toBeTruthy();
+  });
+});
+
+describe('extra deposit validation and storage', () => {
+  it('accepts a valid month and amount, including Persian digits', () => {
+    expect(validateExtraDeposit('۲', '۲', 360).value).toEqual({ month: 2, amountMillion: 2 });
+    expect(validateExtraDeposit('12', '0.5', 360).value).toEqual({ month: 12, amountMillion: 0.5 });
+  });
+
+  it('rejects bad months and amounts', () => {
+    expect(validateExtraDeposit('0', '2', 360).errors.month).toBeTruthy();
+    expect(validateExtraDeposit('361', '2', 360).errors.month).toBeTruthy();
+    expect(validateExtraDeposit('2.5', '2', 360).errors.month).toBeTruthy();
+    expect(validateExtraDeposit('', '2', 360).errors.month).toBeTruthy();
+    expect(validateExtraDeposit('2', '-1', 360).errors.amount).toBeTruthy();
+    expect(validateExtraDeposit('2', '0', 360).errors.amount).toBeTruthy();
+    expect(validateExtraDeposit('2', 'abc', 360).errors.amount).toBeTruthy();
+  });
+
+  it('sanitises stored extras and drops broken entries', () => {
+    const out = sanitizeExtraDeposits([
+      { id: 'a', month: 2, amountMillion: 2 },
+      { id: 'b', month: -1, amountMillion: 2 },
+      { month: 5, amountMillion: 1 },
+      'junk',
+      null,
+    ]);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toEqual({ id: 'a', month: 2, amountMillion: 2 });
+    expect(out[1].month).toBe(5);
+    expect(out[1].id).toBeTruthy();
+    expect(sanitizeExtraDeposits('nope')).toEqual([]);
+  });
+
+  it('sanitizeInputs keeps extra deposits when loading saved inputs', () => {
+    const saved = JSON.parse(JSON.stringify({ ...DEFAULT_INPUTS, extraDeposits: [{ id: 'a', month: 2, amountMillion: 2 }] }));
+    expect(sanitizeInputs(saved)?.extraDeposits).toEqual([{ id: 'a', month: 2, amountMillion: 2 }]);
+    expect(sanitizeInputs(DEFAULT_INPUTS)?.extraDeposits).toBeUndefined();
   });
 });
