@@ -245,7 +245,7 @@ export default function App() {
           onNotify={setToast}
         />
 
-        <PrintInputs inputs={inputs} />
+        <PrintInputs inputs={inputs} startDate={startDate} inflationPercent={inflationPercent} />
 
         {hasErrors && (
           <div role="status" className="no-print -mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -371,15 +371,26 @@ function ToolbarButton({ children, ...props }: React.ButtonHTMLAttributes<HTMLBu
   );
 }
 
-function PrintInputs({ inputs }: { inputs: InvestmentInputs }) {
+function PrintInputs({ inputs, startDate, inflationPercent }: { inputs: InvestmentInputs; startDate: JalaliMonth; inflationPercent: number }) {
+  const extras = [
+    inputs.depositGrowthPercent ? `افزایش سالانه واریز: ${formatDecimal(inputs.depositGrowthPercent)}٪` : '',
+    inputs.unitPriceGrowthPercent ? `تغییر سالانه قیمت واحد: ${formatDecimal(inputs.unitPriceGrowthPercent)}٪` : '',
+    inputs.profitGrowthPercent ? `تغییر سالانه سود واحد: ${formatDecimal(inputs.profitGrowthPercent)}٪` : '',
+    inputs.payoutFromMonth ? `برداشت ماهانه سود از ماه ${formatNumber(inputs.payoutFromMonth)}` : '',
+    inflationPercent ? `نرخ تورم فرضی: ${formatDecimal(inflationPercent)}٪` : '',
+    inputs.extraDeposits?.length ? `${formatNumber(inputs.extraDeposits.length)} واریز یک‌باره` : '',
+    inputs.recurringDeposits?.length ? `${formatNumber(inputs.recurringDeposits.length)} واریز دوره‌ای` : '',
+    inputs.withdrawals?.length ? `${formatNumber(inputs.withdrawals.length)} برداشت` : '',
+  ].filter(Boolean);
   return (
     <div className="print-only rounded-2xl border border-slate-300 p-4 text-sm">
       <p className="mb-2 font-bold">پارامترهای محاسبه — تاریخ گزارش: {new Date().toLocaleDateString('fa-IR')}</p>
       <p>
         مبلغ ماهانه: {formatToman(millionToToman(inputs.monthlyInvestmentMillion))} · ماه‌های واریز: {formatNumber(inputs.depositMonths)} · مدت
-        کل: {formatNumber(inputs.totalYears)} سال · سود ماهانه هر واحد: {formatToman(inputs.profitPerUnit)} · قیمت هر واحد:{' '}
-        {formatToman(inputs.unitPrice)}
+        کل: {formatNumber(inputs.totalYears)} سال (از {monthDate(startDate, 1)} تا {monthDate(startDate, inputs.totalYears * 12)}) · سود ماهانه
+        هر واحد: {formatToman(inputs.profitPerUnit)} · قیمت هر واحد: {formatToman(inputs.unitPrice)}
       </p>
+      {extras.length > 0 && <p className="mt-1">{extras.join(' · ')}</p>}
     </div>
   );
 }
@@ -392,11 +403,15 @@ function Disclaimer() {
       </h2>
       <ul className="mt-3 list-disc space-y-1.5 pr-5 text-sm leading-7 text-amber-900/90">
         <li>
-          این نتایج بر اساس <strong>ثابت ماندن نرخ سود و قیمت واحد</strong> در تمام دوره محاسبه شده‌اند و <strong>تضمین سود واقعی نیستند</strong>.
+          این نتایج بر اساس <strong>ثابت ماندن نرخ سود و قیمت واحد</strong> (یا تغییرات سالانه‌ای که در تنظیمات پیشرفته تعیین کرده‌اید) محاسبه
+          شده‌اند و <strong>تضمین سود واقعی نیستند</strong>.
         </li>
         <li>هر واحد پس از خرید از محل واریزی، در همان ماه سود تولید می‌کند؛ واحدهایی که در پایان ماه از محل سود خریداری می‌شوند از ماه بعد سودده هستند.</li>
         <li>باقی‌مانده واریزی و ذخیره سود دو حساب جدا هستند و هیچ‌کدام حذف نمی‌شوند؛ مانده هر دو به ماه بعد منتقل می‌شود.</li>
-        <li>تورم، کارمزد، مالیات و تغییرات بازار در این مدل لحاظ نشده‌اند. پیش از هر تصمیم مالی با مشاور مالی مشورت کنید.</li>
+        <li>
+          مقادیر «به ارزش امروز» فقط تخمینی بر اساس نرخ تورمی است که وارد کرده‌اید. کارمزد، مالیات و نوسان‌های بازار در این مدل لحاظ نشده‌اند.
+          پیش از هر تصمیم مالی با مشاور مالی مشورت کنید.
+        </li>
       </ul>
     </section>
   );
