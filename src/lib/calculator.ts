@@ -41,6 +41,10 @@ export interface InvestmentInputs {
   recurringDeposits?: RecurringDeposit[];
   /** Yearly increase of the regular monthly deposit, in percent (applied from year 2). Default 0. */
   depositGrowthPercent?: number;
+  /** Yearly change of the unit price, in percent (applied from year 2; may be negative). Default 0. */
+  unitPriceGrowthPercent?: number;
+  /** Yearly change of the monthly profit per unit, in percent (applied from year 2; may be negative). Default 0. */
+  profitGrowthPercent?: number;
 }
 
 export interface MonthRecord {
@@ -50,6 +54,10 @@ export interface MonthRecord {
   year: number;
   /** 1..12 within the year. */
   monthOfYear: number;
+  /** Unit price in effect this month. */
+  unitPrice: bigint;
+  /** Monthly profit per unit in effect this month. */
+  profitPerUnit: bigint;
   /** Total deposit made this month: regular + extra (toman). */
   contribution: bigint;
   /** Regular monthly deposit part of this month's deposit. */
@@ -76,7 +84,7 @@ export interface MonthRecord {
   cumulativeContribution: bigint;
   /** Running total of profit produced. */
   cumulativeProfit: bigint;
-  /** totalUnits × unitPrice. */
+  /** totalUnits × this month's unitPrice. */
   unitsValue: bigint;
   /** unitsValue + contributionRemainder + profitReserve. */
   totalAssets: bigint;
@@ -155,9 +163,11 @@ export function yearlySeries(base: bigint, percent: number, years: number): bigi
 
 /** Runs the month-by-month simulation exactly as specified. Assumes validated inputs. */
 export function simulate(inputs: InvestmentInputs): SimulationResult {
-  const unitPrice = BigInt(inputs.unitPrice);
-  const profitPerUnit = BigInt(inputs.profitPerUnit);
   const totalMonths = inputs.totalYears * 12;
+  // One extra year so "next month's profit" after the final month uses the following year's rate.
+  const priceByYear = yearlySeries(BigInt(inputs.unitPrice), inputs.unitPriceGrowthPercent ?? 0, inputs.totalYears + 1);
+  const profitByYear = yearlySeries(BigInt(inputs.profitPerUnit), inputs.profitGrowthPercent ?? 0, inputs.totalYears + 1);
+  const profitForMonth = (m: number) => profitByYear[Math.ceil(m / 12) - 1];
   const depositByYear = yearlySeries(millionToToman(inputs.monthlyInvestmentMillion), inputs.depositGrowthPercent ?? 0, inputs.totalYears);
   const extras = extraDepositsByMonth(inputs.extraDeposits, totalMonths, inputs.recurringDeposits);
 
@@ -174,6 +184,8 @@ export function simulate(inputs: InvestmentInputs): SimulationResult {
 
   for (let month = 1; month <= totalMonths; month++) {
     const year = Math.ceil(month / 12);
+    const unitPrice = priceByYear[year - 1];
+    const profitPerUnit = profitByYear[year - 1];
 
     // Step 1: deposit (regular deposit while within depositMonths, plus any extra)
     const regularContribution = month <= inputs.depositMonths ? depositByYear[year - 1] : 0n;
@@ -204,8 +216,8 @@ export function simulate(inputs: InvestmentInputs): SimulationResult {
     // Step 7: total units at month end
     totalUnits = activeUnits + unitsFromProfit;
 
-    // Step 8: next month's profit
-    const nextMonthlyProfit = totalUnits * profitPerUnit;
+    // Step 8: next month's profit (at next month's rate)
+    const nextMonthlyProfit = totalUnits * profitForMonth(month + 1);
 
     unitsFromContributionTotal += unitsFromContribution;
     unitsFromProfitTotal += unitsFromProfit;
@@ -215,6 +227,8 @@ export function simulate(inputs: InvestmentInputs): SimulationResult {
       month,
       year,
       monthOfYear: ((month - 1) % 12) + 1,
+      unitPrice,
+      profitPerUnit,
       contribution,
       regularContribution,
       extraContribution,
@@ -233,7 +247,7 @@ export function simulate(inputs: InvestmentInputs): SimulationResult {
     });
   }
 
-  const unitsValue = totalUnits * unitPrice;
+  const unitsValue = totalUnits * priceByYear[inputs.totalYears - 1];
   return {
     records,
     summary: {
@@ -244,7 +258,7 @@ export function simulate(inputs: InvestmentInputs): SimulationResult {
       unitsFromContributionTotal,
       unitsFromProfitTotal,
       unitsValue,
-      finalMonthlyProfit: totalUnits * profitPerUnit,
+      finalMonthlyProfit: totalUnits * profitForMonth(totalMonths + 1),
       profitReserve,
       contributionRemainder,
       totalProfitEarned: cumulativeProfit,

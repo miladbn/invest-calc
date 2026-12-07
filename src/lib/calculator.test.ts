@@ -251,6 +251,38 @@ describe('yearly deposit increase', () => {
   });
 });
 
+describe('unit price and profit changes', () => {
+  it('uses the new unit price from year 2 for purchases and valuation', () => {
+    const { records, summary } = simulate({ ...base, depositMonths: 24, unitPriceGrowthPercent: 25 });
+    expect(records[11].unitPrice).toBe(1_000_000n);
+    expect(records[12].unitPrice).toBe(1_250_000n);
+    // 2M + 0 remainder → 1 unit at 1.25M, 750k carried
+    expect(records[12].unitsFromContribution).toBe(1n);
+    expect(records[12].contributionRemainder).toBe(750_000n + records[11].contributionRemainder);
+    expect(summary.unitsValue).toBe(summary.totalUnits * records[359].unitPrice);
+  });
+
+  it('uses the new profit per unit from year 2', () => {
+    const { records } = simulate({ ...base, profitGrowthPercent: 10 });
+    expect(records[11].profitPerUnit).toBe(16_666n);
+    expect(records[12].profitPerUnit).toBe(18_333n); // 18,332.6 → 18,333
+    expect(records[12].monthlyProfit).toBe(records[12].activeUnits * 18_333n);
+    // next-month profit at the end of year 1 already uses year 2's rate
+    expect(records[11].nextMonthlyProfit).toBe(records[11].totalUnits * 18_333n);
+  });
+
+  it('a falling price buys more units', () => {
+    const up = simulate({ ...base, unitPriceGrowthPercent: 10 }).summary.totalUnits;
+    const down = simulate({ ...base, unitPriceGrowthPercent: -10 }).summary.totalUnits;
+    expect(down > 18_130n && up < 18_130n).toBe(true);
+  });
+
+  it('0% changes give the reference result', () => {
+    const s = simulate({ ...base, unitPriceGrowthPercent: 0, profitGrowthPercent: 0 }).summary;
+    expect([s.totalUnits, s.profitReserve, s.finalMonthlyProfit]).toEqual([18_130n, 743_808n, 302_154_580n]);
+  });
+});
+
 describe('summary', () => {
   it('total assets = units value + both remainders', () => {
     const { summary } = simulate({ ...base, monthlyInvestmentMillion: 2.3 });
