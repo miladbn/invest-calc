@@ -283,6 +283,62 @@ describe('unit price and profit changes', () => {
   });
 });
 
+describe('payout phase', () => {
+  it('pays profit out from the chosen month instead of reinvesting', () => {
+    const plain = simulate(base).records;
+    const { records, summary } = simulate({ ...base, payoutFromMonth: 241 });
+    expect(records[239]).toMatchObject({ payout: 0n });
+    expect(records[240].payout).toBe(records[240].monthlyProfit);
+    expect(records[240].activeUnits).toBe(plain[240].activeUnits);
+    // units stop growing (reserve < price and no new profit), so later units stay flat
+    expect(records[359].totalUnits).toBe(records[240].totalUnits);
+    expect(summary.totalPaidOut).toBe(records.slice(240).reduce((a, r) => a + r.monthlyProfit, 0n));
+    expect(records[359].cumulativeCashOut).toBe(summary.totalPaidOut);
+  });
+
+  it('0 means never', () => {
+    expect(simulate({ ...base, payoutFromMonth: 0 }).summary.totalPaidOut).toBe(0n);
+  });
+});
+
+describe('withdrawals', () => {
+  const w = (month: number, amountMillion: number) => ({ id: `w${month}`, month, amountMillion });
+
+  it('takes from the profit reserve first', () => {
+    // month 1 reserve 33,332 → withdraw 0.02M = 20,000
+    const { records } = simulate({ ...base, withdrawals: [w(1, 0.02)] });
+    expect(records[0].withdrawal).toBe(20_000n);
+    expect(records[0].profitReserve).toBe(13_332n);
+    expect(records[0].unitsSold).toBe(0n);
+    expect(records[0].totalUnits).toBe(2n);
+  });
+
+  it('then sells units and keeps the change as cash', () => {
+    // month 1: 2 units, reserve 33,332 → withdraw 1.5M: 33,332 from reserve, then sell 2 units (2M), change 533,332
+    const { records } = simulate({ ...base, withdrawals: [w(1, 1.5)] });
+    const r = records[0];
+    expect(r.withdrawal).toBe(1_500_000n);
+    expect(r.unitsSold).toBe(2n);
+    expect(r.totalUnits).toBe(0n);
+    expect(r.profitReserve).toBe(2_000_000n - (1_500_000n - 33_332n));
+    expect(r.withdrawalShortfall).toBe(0n);
+    // sold units no longer earn next month
+    expect(r.nextMonthlyProfit).toBe(0n);
+  });
+
+  it('caps at what the portfolio holds and reports the shortfall', () => {
+    const { records, summary } = simulate({ ...base, withdrawals: [w(1, 10)] });
+    expect(records[0].withdrawal).toBe(2_033_332n);
+    expect(records[0].withdrawalShortfall).toBe(10_000_000n - 2_033_332n);
+    expect(summary.totalWithdrawn).toBe(2_033_332n);
+  });
+
+  it('money is conserved: assets + cash out = deposits + profit', () => {
+    const { summary } = simulate({ ...base, withdrawals: [w(100, 5), w(200, 50)], payoutFromMonth: 300 });
+    expect(summary.totalAssets + summary.totalPaidOut + summary.totalWithdrawn).toBe(summary.totalContributed + summary.totalProfitEarned);
+  });
+});
+
 describe('summary', () => {
   it('total assets = units value + both remainders', () => {
     const { summary } = simulate({ ...base, monthlyInvestmentMillion: 2.3 });
