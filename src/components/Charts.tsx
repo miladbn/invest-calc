@@ -10,6 +10,8 @@ import {
   YAxis,
 } from 'recharts';
 import type { MonthRecord } from '../lib/calculator';
+import { deflator } from '../lib/inflation';
+import { oneOf, usePersistentState } from '../hooks/usePersistentState';
 import { formatAxis, formatCompact, formatNumber } from '../lib/format';
 
 export type Granularity = 'monthly' | 'yearly';
@@ -35,20 +37,28 @@ interface Point {
   unitsValue: number;
 }
 
-function buildPoints(records: MonthRecord[], granularity: Granularity, dateOf?: (month: number) => string): Point[] {
+/**
+ * Chart points. With `inflationPercent` > 0 money values are shown in today's money:
+ * end-of-month amounts are deflated, and paid-in money is the running sum of each deflated deposit.
+ */
+function buildPoints(records: MonthRecord[], granularity: Granularity, dateOf?: (month: number) => string, inflationPercent = 0): Point[] {
+  let realPaid = 0;
+  const all = records.map((r) => {
+    const d = deflator(r.month, inflationPercent);
+    realPaid += Number(r.contribution) * d;
+    return { r, d, paid: inflationPercent ? realPaid : Number(r.cumulativeContribution) };
+  });
   const source =
-    granularity === 'monthly'
-      ? records
-      : records.filter((r, i) => r.monthOfYear === 12 || i === records.length - 1);
-  return source.map((r) => ({
+    granularity === 'monthly' ? all : all.filter(({ r }, i) => r.monthOfYear === 12 || i === all.length - 1);
+  return source.map(({ r, d, paid }) => ({
     period: granularity === 'monthly' ? r.month : r.year,
     label:
       (granularity === 'monthly' ? `ماه ${formatNumber(r.month)} (سال ${formatNumber(r.year)})` : `پایان سال ${formatNumber(r.year)}`) +
       (dateOf ? ` · ${dateOf(r.month)}` : ''),
     totalUnits: Number(r.totalUnits),
-    monthlyProfit: Number(r.monthlyProfit),
-    cumulativeContribution: Number(r.cumulativeContribution),
-    unitsValue: Number(r.unitsValue),
+    monthlyProfit: Number(r.monthlyProfit) * d,
+    cumulativeContribution: paid,
+    unitsValue: Number(r.unitsValue) * d,
   }));
 }
 
@@ -58,12 +68,29 @@ interface Props {
   dateOf?: (month: number) => string;
   /** Jalali year of a simulation month, for yearly axis ticks. */
   yearOf?: (month: number) => number;
+  /** Yearly inflation; when > 0 a "today's money" view is offered. */
+  inflationPercent?: number;
   granularity: Granularity;
   onGranularityChange: (g: Granularity) => void;
 }
 
-export function Charts({ records, granularity, onGranularityChange, dateOf, yearOf }: Props) {
-  const data = useMemo(() => buildPoints(records, granularity, dateOf), [records, granularity, dateOf]);
+export function Charts({ records, granularity, onGranularityChange, dateOf, yearOf, inflationPercent = 0 }: Props) {
+  const [valueMode, setValueMode] = usePersistentState<'nominal' | 'real'>('chart-values', 'nominal', oneOf('nominal', 'real'));
+  const [logScale, setLogScale] = usePersistentState('chart-log', false, (r) => (typeof r === 'boolean' ? r : null));
+  const real = valueMode === 'real' && inflationPercent > 0;
+  const data = useMemo(
+    () => buildPoints(records, granularity, dateOf, real ? inflationPercent : 0),
+    [records, granularity, dateOf, real, inflationPercent],
+  );
+  // Log scales cannot show zero; drop those points from the comparison chart.
+  const compareData = useMemo(
+    () =>
+      logScale
+        ? data.map((p) => ({ ...p, unitsValue: p.unitsValue > 0 ? p.unitsValue : null, cumulativeContribution: p.cumulativeContribution > 0 ? p.cumulativeContribution : null }))
+        : data,
+    [data, logScale],
+  );
+  const realNote = real ? ' — به ارزش امروز' : '';
   // Yearly view: label each year-end with its Jalali year when a start date is known
   const xTick = (v: number) =>
     granularity === 'yearly' && yearOf ? yearOf(v * 12).toLocaleString('fa-IR', { useGrouping: false }) : formatNumber(v);
@@ -78,14 +105,26 @@ export function Charts({ records, granularity, onGranularityChange, dateOf, year
           </h2>
           <p className="text-sm text-slate-500">روند رشد واحدها، سود ماهانه و ارزش سرمایه در طول زمان</p>
         </div>
-        <SegmentedControl
-          value={granularity}
-          onChange={onGranularityChange}
-          options={[
-            { value: 'yearly', label: 'سالانه' },
-            { value: 'monthly', label: 'ماهانه' },
-          ]}
-        />
+        <div className="flex flex-wrap gap-2">
+          {inflationPercent > 0 && (
+            <SegmentedControl
+              value={valueMode}
+              onChange={setValueMode}
+              options={[
+                { value: 'nominal', label: 'مبلغ اسمی' },
+                { value: 'real', label: 'به ارزش امروز' },
+              ]}
+            />
+          )}
+          <SegmentedControl
+            value={granularity}
+            onChange={onGranularityChange}
+            options={[
+              { value: 'yearly', label: 'سالانه' },
+              { value: 'monthly', label: 'ماهانه' },
+            ]}
+          />
+        </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -109,7 +148,7 @@ export function Charts({ records, granularity, onGranularityChange, dateOf, year
           </AreaChart>
         </ChartCard>
 
-        <ChartCard title="رشد سود ماهانه" subtitle={granularity === 'yearly' ? 'سود تولیدشده در آخرین ماه هر سال' : 'سود تولیدشده در هر ماه'}>
+        <ChartCard title="رشد سود ماهانه" subtitle={(granularity === 'yearly' ? 'سود تولیدشده در آخرین ماه هر سال' : 'سود تولیدشده در هر ماه') + realNote}>
           <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
             <Gradient id="g-profit" color={CHART_COLORS.profit} />
             <CartesianGrid stroke={CHART_COLORS.grid} vertical={false} />
@@ -132,15 +171,21 @@ export function Charts({ records, granularity, onGranularityChange, dateOf, year
         <ChartCard
           className="lg:col-span-2"
           title="سرمایه پرداختی در برابر ارزش واحدها"
-          subtitle="مقایسه مجموع پولی که از جیب پرداخت شده با ارزش کل واحدهای سرمایه‌گذاری"
+          subtitle={'مقایسه مجموع پولی که از جیب پرداخت شده با ارزش کل واحدهای سرمایه‌گذاری' + realNote}
           tall
+          action={
+            <label className="no-print inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600">
+              <input type="checkbox" checked={logScale} onChange={(e) => setLogScale(e.target.checked)} className="size-4 accent-blue-600" />
+              مقیاس لگاریتمی
+            </label>
+          }
         >
-          <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
+          <AreaChart data={compareData} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
             <Gradient id="g-value" color={CHART_COLORS.profit} />
             <Gradient id="g-paid" color={CHART_COLORS.invest} strong />
             <CartesianGrid stroke={CHART_COLORS.grid} vertical={false} />
             <XAxis {...xAxisProps(xTick, xTitle)} />
-            <YAxis {...yAxisProps(formatAxis)} />
+            <YAxis {...yAxisProps(formatAxis)} {...(logScale ? { scale: 'log' as const, domain: ['auto', 'auto'] as const, allowDataOverflow: true } : {})} />
             <Tooltip content={(p) => <ChartTooltip {...p} unit="تومان" />} cursor={{ stroke: CHART_COLORS.axis }} />
             <Legend
               verticalAlign="top"
@@ -246,18 +291,23 @@ export function ChartCard({
   children,
   className = '',
   tall,
+  action,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   className?: string;
   tall?: boolean;
+  action?: ReactNode;
 }) {
   return (
     <figure className={`print-avoid-break print-shadow-none rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5 ${className}`}>
-      <figcaption className="mb-3">
-        <h3 className="font-semibold text-slate-900">{title}</h3>
-        {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+      <figcaption className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <span>
+          <h3 className="font-semibold text-slate-900">{title}</h3>
+          {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+        </span>
+        {action}
       </figcaption>
       <div dir="ltr" className={tall ? 'h-80' : 'h-64 sm:h-72'}>
         <ResponsiveContainer width="100%" height="100%">

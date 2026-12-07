@@ -210,9 +210,9 @@ export default function App() {
           </div>
         )}
 
-        <StatCards summary={result.summary} inputs={inputs} />
+        <StatCards summary={result.summary} inputs={inputs} inflationPercent={inflationPercent} />
 
-        <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} dateOf={dateOf} yearOf={yearOf} />
+        <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} dateOf={dateOf} yearOf={yearOf} inflationPercent={inflationPercent} />
 
         <MonthlyTable
           records={result.records}
