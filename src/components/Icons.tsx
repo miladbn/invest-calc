@@ -119,6 +119,12 @@ export const IconX = (p: P) => (
     <path d="M6 6l12 12M18 6 6 18" />
   </Base>
 );
+export const IconLink = (p: P) => (
+  <Base {...p}>
+    <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+    <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+  </Base>
+);
 export const IconUpload = (p: P) => (
   <Base {...p}>
     <path d="M12 21V9m0 0-4 4m4-4 4 4" />

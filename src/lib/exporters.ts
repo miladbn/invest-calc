@@ -1,7 +1,7 @@
 import { millionToToman, type InvestmentInputs, type MonthRecord, type SimulationSummary } from './calculator';
 import { cellValue, visibleColumns, type ColumnDef } from './columns';
 
-function download(blob: Blob, filename: string) {
+export function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

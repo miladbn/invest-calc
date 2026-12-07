@@ -30,11 +30,15 @@ import { Scenarios } from './components/Scenarios';
 import { SaveDialog } from './components/SaveDialog';
 import { CashFlows, type CashFlowsHandle } from './components/CashFlows';
 import { AdvancedSettings } from './components/AdvancedSettings';
-import { IconDownload, IconInfo, IconPrint } from './components/Icons';
+import { IconDownload, IconInfo, IconLink, IconPrint } from './components/Icons';
+import { BackupPanel } from './components/BackupPanel';
+import { buildShareUrl, readShareHash } from './lib/share';
 import { oneOf, usePersistentState } from './hooks/usePersistentState';
 
 export default function App() {
-  const [initial] = useState<InvestmentInputs>(() => loadCurrentInputs() ?? DEFAULT_INPUTS);
+  // A shared link (#s=...) takes precedence over what is saved in this browser.
+  const [shared] = useState(() => readShareHash(window.location.hash));
+  const [initial] = useState<InvestmentInputs>(() => shared?.inputs ?? loadCurrentInputs() ?? DEFAULT_INPUTS);
   const [draft, setDraft] = useState<InputDraft>(() => inputsToDraft(initial));
   /** The five core numeric settings (last valid values). */
   const [settings, setSettings] = useState<InvestmentInputs>(() => validateDraft(inputsToDraft(initial)).inputs ?? DEFAULT_INPUTS);
@@ -90,6 +94,25 @@ export default function App() {
   );
 
   useEffect(() => saveCurrentInputs(inputs), [inputs]);
+
+  // Apply the rest of a shared link once, then drop it from the address bar.
+  useEffect(() => {
+    if (!shared) return;
+    if (shared.startDate) setStartDate(shared.startDate);
+    setInflationPercent(shared.inflationPercent ?? 0);
+    setToast('سناریوی لینک اشتراکی بارگذاری شد');
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+  }, []);
+
+  const handleShare = async () => {
+    const url = buildShareUrl({ inputs, startDate, inflationPercent }, window.location.href);
+    try {
+      await navigator.clipboard.writeText(url);
+      setToast('لینک این سناریو کپی شد');
+    } catch {
+      window.prompt('این لینک را کپی کنید:', url);
+    }
+  };
   useEffect(() => saveScenarios(scenarios), [scenarios]);
   useEffect(() => {
     if (!toast) return;
@@ -170,6 +193,9 @@ export default function App() {
             </ToolbarButton>
             <ToolbarButton onClick={() => window.print()}>
               <IconPrint /> چاپ گزارش
+            </ToolbarButton>
+            <ToolbarButton onClick={handleShare}>
+              <IconLink /> لینک اشتراکی
             </ToolbarButton>
           </div>
         </div>
@@ -252,6 +278,8 @@ export default function App() {
           onLoad={handleLoad}
           onDelete={(id) => setScenarios((list) => list.filter((s) => s.id !== id))}
         />
+
+        <BackupPanel onNotify={setToast} />
 
         <Disclaimer />
       </main>
