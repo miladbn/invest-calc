@@ -14,7 +14,8 @@ import {
   type InputDraft,
   type NumericInputKey,
 } from './lib/inputs';
-import { currentJalaliMonth, isValidJalaliMonth, type JalaliMonth } from './lib/jalali';
+import { addMonths, currentJalaliMonth, isValidJalaliMonth, monthDate, type JalaliMonth } from './lib/jalali';
+import { visibleColumns } from './lib/columns';
 import { formatNumber, formatToman } from './lib/format';
 import { exportCsv, exportExcel } from './lib/exporters';
 import { loadCurrentInputs, loadScenarios, newId, saveCurrentInputs, saveScenarios, type SavedScenario } from './lib/storage';
@@ -69,6 +70,9 @@ export default function App() {
 
   const { errors } = useMemo(() => validateDraft(draft), [draft]);
   const result = useMemo(() => simulate(inputs), [inputs]);
+  const columns = useMemo(() => visibleColumns(inputs), [inputs]);
+  const dateOf = useCallback((m: number) => monthDate(startDate, m), [startDate]);
+  const yearOf = useCallback((m: number) => addMonths(startDate, m).year, [startDate]);
   const shortfalls = useMemo(
     () => new Map(result.records.filter((r) => r.withdrawalShortfall > 0n).map((r) => [r.month, r.withdrawalShortfall])),
     [result],
@@ -115,7 +119,7 @@ export default function App() {
   const handleExcel = async () => {
     setExporting(true);
     try {
-      await exportExcel(result.records, result.summary, inputs);
+      await exportExcel(result.records, result.summary, inputs, dateOf);
     } catch (err) {
       console.error(err);
       setToast('خطا در ساخت فایل Excel');
@@ -150,7 +154,7 @@ export default function App() {
             <ToolbarButton onClick={handleExcel} disabled={exporting}>
               <IconDownload /> {exporting ? 'در حال ساخت…' : 'خروجی Excel'}
             </ToolbarButton>
-            <ToolbarButton onClick={() => exportCsv(result.records, inputs)}>
+            <ToolbarButton onClick={() => exportCsv(result.records, inputs, dateOf)}>
               <IconDownload /> خروجی CSV
             </ToolbarButton>
             <ToolbarButton onClick={() => window.print()}>
@@ -208,11 +212,13 @@ export default function App() {
 
         <StatCards summary={result.summary} inputs={inputs} />
 
-        <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} />
+        <Charts records={result.records} granularity={granularity} onGranularityChange={setGranularity} dateOf={dateOf} yearOf={yearOf} />
 
         <MonthlyTable
           records={result.records}
           depositMonths={inputs.depositMonths}
+          columns={columns}
+          dateOf={dateOf}
           onAddExtra={(month) => cashFlowsRef.current?.startForMonth(month)}
         />
 

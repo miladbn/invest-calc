@@ -1,5 +1,5 @@
 import { millionToToman, type InvestmentInputs, type MonthRecord, type SimulationSummary } from './calculator';
-import { COLUMNS, cellValue } from './columns';
+import { cellValue, visibleColumns, type ColumnDef } from './columns';
 
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -20,16 +20,22 @@ function csvEscape(value: string) {
   return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
-/** Builds the CSV text (exported for tests / reuse). */
-export function buildCsv(records: MonthRecord[]): string {
-  const lines = [COLUMNS.map((c) => csvEscape(c.label)).join(',')];
-  for (const r of records) lines.push(COLUMNS.map((c) => cellValue(r, c.key).toString()).join(','));
+/** Builds the CSV text (exported for tests / reuse). A date column is added after the month when `dateOf` is given. */
+export function buildCsv(records: MonthRecord[], columns: ColumnDef[], dateOf?: (month: number) => string): string {
+  const header = columns.map((c) => csvEscape(c.label));
+  if (dateOf) header.splice(1, 0, 'تاریخ');
+  const lines = [header.join(',')];
+  for (const r of records) {
+    const cells = columns.map((c) => cellValue(r, c.key).toString());
+    if (dateOf) cells.splice(1, 0, csvEscape(dateOf(r.month)));
+    lines.push(cells.join(','));
+  }
   return lines.join('\r\n');
 }
 
-export function exportCsv(records: MonthRecord[], inputs: InvestmentInputs) {
+export function exportCsv(records: MonthRecord[], inputs: InvestmentInputs, dateOf?: (month: number) => string) {
   // BOM so Excel detects UTF-8 and shows Persian headers correctly
-  const blob = new Blob(['﻿', buildCsv(records)], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob(['﻿', buildCsv(records, visibleColumns(inputs), dateOf)], { type: 'text/csv;charset=utf-8' });
   download(blob, `${fileStamp(inputs)}.csv`);
 }
 
@@ -39,7 +45,12 @@ function toCell(v: bigint | number): number | string {
 }
 
 /** Builds the .xlsx file contents (exported for tests / reuse). */
-export async function buildWorkbook(records: MonthRecord[], summary: SimulationSummary, inputs: InvestmentInputs): Promise<ArrayBuffer> {
+export async function buildWorkbook(
+  records: MonthRecord[],
+  summary: SimulationSummary,
+  inputs: InvestmentInputs,
+  dateOf?: (month: number) => string,
+): Promise<ArrayBuffer> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'ماشین‌حساب سرمایه‌گذاری';
@@ -50,12 +61,15 @@ export async function buildWorkbook(records: MonthRecord[], summary: SimulationS
 
   // Monthly table
   const ws = wb.addWorksheet('جدول ماهانه', { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
-  ws.columns = COLUMNS.map((c) => ({
+  const columns = visibleColumns(inputs);
+  const sheetColumns = columns.map((c) => ({
     header: c.label,
-    key: c.key,
+    key: c.key as string,
     width: c.kind === 'index' ? 8 : c.kind === 'units' ? 16 : 20,
     style: { numFmt: '#,##0', font: { name: 'Vazirmatn' } },
   }));
+  if (dateOf) sheetColumns.splice(1, 0, { header: 'تاریخ', key: 'date', width: 14, style: { numFmt: '@', font: { name: 'Vazirmatn' } } });
+  ws.columns = sheetColumns;
   const header = ws.getRow(1);
   header.font = headerFont;
   header.fill = headerFill;
@@ -63,11 +77,12 @@ export async function buildWorkbook(records: MonthRecord[], summary: SimulationS
   header.height = 34;
   for (const r of records) {
     const row: Record<string, number | string> = {};
-    for (const c of COLUMNS) row[c.key] = toCell(cellValue(r, c.key));
+    for (const c of columns) row[c.key] = toCell(cellValue(r, c.key));
+    if (dateOf) row.date = dateOf(r.month);
     const added = ws.addRow(row);
     if (r.monthOfYear === 12) added.border = { bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
   }
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLUMNS.length } };
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheetColumns.length } };
 
   // Summary sheet
   const ss = wb.addWorksheet('خلاصه', { views: [{ rightToLeft: true }] });
@@ -122,8 +137,13 @@ export async function buildWorkbook(records: MonthRecord[], summary: SimulationS
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }
 
-export async function exportExcel(records: MonthRecord[], summary: SimulationSummary, inputs: InvestmentInputs) {
-  const buffer = await buildWorkbook(records, summary, inputs);
+export async function exportExcel(
+  records: MonthRecord[],
+  summary: SimulationSummary,
+  inputs: InvestmentInputs,
+  dateOf?: (month: number) => string,
+) {
+  const buffer = await buildWorkbook(records, summary, inputs, dateOf);
   download(
     new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
     `${fileStamp(inputs)}.xlsx`,

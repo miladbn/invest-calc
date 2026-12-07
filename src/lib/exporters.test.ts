@@ -3,13 +3,13 @@ import ExcelJS from 'exceljs';
 import { simulate } from './calculator';
 import { DEFAULT_INPUTS } from './inputs';
 import { buildCsv, buildWorkbook } from './exporters';
-import { COLUMNS } from './columns';
+import { COLUMNS, visibleColumns } from './columns';
 
 const { records, summary } = simulate(DEFAULT_INPUTS);
 
 describe('exports', () => {
   it('CSV has a header plus one line per month with exact values', () => {
-    const lines = buildCsv(records).split('\r\n');
+    const lines = buildCsv(records, COLUMNS).split('\r\n');
     expect(lines).toHaveLength(361);
     expect(lines[0].split(',')).toHaveLength(COLUMNS.length);
     const last = lines[360].split(',');
@@ -42,5 +42,22 @@ describe('exports', () => {
     expect(xs.getRow(2).getCell(1).value).toBe(2);
     expect(xs.getRow(2).getCell(3).value).toBe(2_000_000);
     expect(wb.getWorksheet('جدول ماهانه')!.getRow(3).getCell(4).value).toBe(2_000_000);
+  });
+
+  it('adds a date column and the optional columns that are in use', async () => {
+    const inputs = { ...DEFAULT_INPUTS, withdrawals: [{ id: 'w', month: 100, amountMillion: 5 }] };
+    const sim = simulate(inputs);
+    const cols = visibleColumns(inputs);
+    expect(cols.map((c) => c.key)).toEqual(expect.arrayContaining(['withdrawal', 'unitsSold']));
+    expect(visibleColumns(DEFAULT_INPUTS)).toEqual(COLUMNS);
+    const lines = buildCsv(sim.records, cols, (m) => `M${m}`).split('\r\n');
+    expect(lines[0].split(',')[1]).toBe('تاریخ');
+    expect(lines[100].split(',')[1]).toBe('M100');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await buildWorkbook(sim.records, sim.summary, inputs, (m) => `M${m}`));
+    const ws = wb.getWorksheet('جدول ماهانه')!;
+    expect(ws.getRow(1).getCell(2).value).toBe('تاریخ');
+    expect(ws.getRow(101).getCell(2).value).toBe('M100');
+    expect(ws.columnCount).toBe(cols.length + 1);
   });
 });

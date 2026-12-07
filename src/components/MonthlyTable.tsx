@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { oneOf, usePersistentState } from '../hooks/usePersistentState';
 import type { MonthRecord } from '../lib/calculator';
-import { COLUMNS, cellValue, type ColumnKey } from '../lib/columns';
+import { COLUMNS, cellValue, type ColumnDef, type ColumnKey } from '../lib/columns';
 import { formatNumber } from '../lib/format';
 import { normalizeNumericText } from '../lib/inputs';
 import { IconChevron, IconPlus, IconSearch, IconSort } from './Icons';
@@ -11,6 +11,10 @@ interface Props {
   depositMonths: number;
   /** Opens the extra-deposit form for the given month. */
   onAddExtra?: (month: number) => void;
+  /** Columns to show (defaults to the fixed set). */
+  columns?: ColumnDef[];
+  /** Calendar label for a simulation month, e.g. "مهر ۱۴۱۲". */
+  dateOf?: (month: number) => string;
 }
 
 type RowFilter = 'all' | 'deposit' | 'extra' | 'profitPurchase' | 'noDeposit';
@@ -25,7 +29,7 @@ const ROW_FILTERS: { value: RowFilter; label: string }[] = [
 
 const SUM_KEYS: ColumnKey[] = ['contribution', 'extraContribution', 'unitsFromContribution', 'monthlyProfit', 'unitsFromProfit'];
 
-export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
+export function MonthlyTable({ records, depositMonths, onAddExtra, columns = COLUMNS, dateOf }: Props) {
   const totalYears = records.length ? records[records.length - 1].year : 0;
   const [year, setYear] = usePersistentState<number | 'all'>('table-year', 'all', (raw) =>
     raw === 'all' || (typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= 30) ? (raw as number | 'all') : null,
@@ -38,7 +42,7 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
   );
   const [sort, setSort] = usePersistentState<{ key: ColumnKey; dir: 'asc' | 'desc' }>('table-sort', { key: 'month', dir: 'asc' }, (raw) => {
     const r = raw as { key?: unknown; dir?: unknown } | null;
-    return r && COLUMNS.some((c) => c.key === r.key) && (r.dir === 'asc' || r.dir === 'desc')
+    return r && [...COLUMNS, ...columns].some((c) => c.key === r.key) && (r.dir === 'asc' || r.dir === 'desc')
       ? { key: r.key as ColumnKey, dir: r.dir }
       : null;
   });
@@ -53,7 +57,10 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
     if (rowFilter === 'extra') list = list.filter((r) => r.extraContribution > 0n);
     if (rowFilter === 'noDeposit') list = list.filter((r) => r.contribution === 0n);
     if (rowFilter === 'profitPurchase') list = list.filter((r) => r.unitsFromProfit > 0n);
-    if (q) list = list.filter((r) => COLUMNS.some((c) => cellValue(r, c.key).toString().includes(q)));
+    if (q)
+      list = list.filter(
+        (r) => columns.some((c) => cellValue(r, c.key).toString().includes(q)) || (dateOf && normalizeNumericText(dateOf(r.month)).includes(q)),
+      );
     const sorted = [...list].sort((a, b) => {
       const x = cellValue(a, sort.key);
       const y = cellValue(b, sort.key);
@@ -61,7 +68,7 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
       return sort.dir === 'asc' ? cmp : -cmp;
     });
     return sorted;
-  }, [records, activeYear, rowFilter, query, sort]);
+  }, [records, activeYear, rowFilter, query, sort, columns, dateOf]);
 
   const sums = useMemo(() => {
     const s: Partial<Record<ColumnKey, bigint>> = {};
@@ -91,6 +98,7 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
             <p className="text-sm text-slate-500">
               {formatNumber(rows.length)} ردیف از {formatNumber(records.length)} ماه
               {activeYear !== 'all' && ` · سال ${formatNumber(activeYear)}`}
+              {activeYear !== 'all' && dateOf && ` (${dateOf((activeYear - 1) * 12 + 1)} تا ${dateOf(activeYear * 12)})`}
             </p>
           </div>
 
@@ -112,7 +120,7 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
               <option value="all">همه سال‌ها</option>
               {Array.from({ length: totalYears }, (_, i) => i + 1).map((y) => (
                 <option key={y} value={y}>
-                  سال {formatNumber(y)} (ماه {formatNumber((y - 1) * 12 + 1)} تا {formatNumber(y * 12)})
+                  سال {formatNumber(y)} ({dateOf ? `${dateOf((y - 1) * 12 + 1)} تا ${dateOf(y * 12)}` : `ماه ${formatNumber((y - 1) * 12 + 1)} تا ${formatNumber(y * 12)}`})
                 </option>
               ))}
             </select>
@@ -135,7 +143,7 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="جستجوی عدد، مثلاً شماره ماه یا مبلغ…"
+              placeholder="جستجوی عدد یا تاریخ، مثلاً ۱۲۰ یا مهر ۱۴۱۰…"
               className="h-10 w-full rounded-xl border border-slate-200 bg-white pr-9 pl-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
             />
           </label>
@@ -158,14 +166,14 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
       </div>
 
       <div className="print-table-scroll max-h-[640px] overflow-auto">
-        <table className="tabular w-full min-w-[1200px] border-separate border-spacing-0 text-sm">
+        <table className="tabular w-full min-w-[1300px] border-separate border-spacing-0 text-sm">
           <thead className="sticky top-0 z-10">
             <tr>
-              {COLUMNS.map((c) => {
+              {columns.map((c) => {
                 const active = sort.key === c.key;
                 return (
+                  <Fragment key={c.key}>
                   <th
-                    key={c.key}
                     scope="col"
                     aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
                     className="border-b border-slate-200 bg-slate-50 px-3 py-0 text-right align-bottom text-xs font-semibold text-slate-600"
@@ -181,6 +189,12 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
                       </span>
                     </button>
                   </th>
+                  {c.key === 'month' && dateOf && (
+                    <th scope="col" className="border-b border-slate-200 bg-slate-50 px-3 py-3 text-right align-bottom text-xs font-semibold text-slate-600">
+                      تاریخ
+                    </th>
+                  )}
+                  </Fragment>
                 );
               })}
             </tr>
@@ -193,7 +207,7 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
                   r.monthOfYear === 12 ? '[&>td]:border-b-slate-200' : ''
                 }`}
               >
-                {COLUMNS.map((c) => {
+                {columns.map((c) => {
                   const v = cellValue(r, c.key);
                   const zero = v === 0n || v === 0;
                   const tone =
@@ -208,7 +222,8 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
                             : 'text-slate-700';
                   const emph = c.key === 'unitsFromProfit' && !zero ? 'font-bold' : '';
                   return (
-                    <td key={c.key} className={`whitespace-nowrap border-b border-slate-100 px-3 py-2 ${tone} ${emph}`}>
+                    <Fragment key={c.key}>
+                    <td className={`whitespace-nowrap border-b border-slate-100 px-3 py-2 ${tone} ${emph}`}>
                       {c.key === 'month' && onAddExtra ? (
                         <span className="flex items-center justify-between gap-2">
                           {formatNumber(v)}
@@ -226,13 +241,17 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
                         formatNumber(v)
                       )}
                     </td>
+                    {c.key === 'month' && dateOf && (
+                      <td className="whitespace-nowrap border-b border-slate-100 px-3 py-2 text-slate-600">{dateOf(r.month)}</td>
+                    )}
+                    </Fragment>
                   );
                 })}
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={COLUMNS.length} className="px-3 py-12 text-center text-slate-500">
+                <td colSpan={columns.length + (dateOf ? 1 : 0)} className="px-3 py-12 text-center text-slate-500">
                   ردیفی با این فیلترها پیدا نشد.
                 </td>
               </tr>
@@ -241,7 +260,8 @@ export function MonthlyTable({ records, depositMonths, onAddExtra }: Props) {
           {rows.length > 0 && (
             <tfoot className="sticky bottom-0">
               <tr className="bg-slate-50 font-semibold text-slate-800">
-                {COLUMNS.map((c, i) => (
+                {dateOf && <td className="border-t border-slate-200 bg-slate-50" />}
+                {columns.map((c, i) => (
                   <td key={c.key} className="whitespace-nowrap border-t border-slate-200 bg-slate-50 px-3 py-2.5">
                     {i === 0 ? 'جمع ردیف‌ها' : sums[c.key] !== undefined ? formatNumber(sums[c.key]!) : ''}
                   </td>

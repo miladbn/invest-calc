@@ -35,14 +35,16 @@ interface Point {
   unitsValue: number;
 }
 
-function buildPoints(records: MonthRecord[], granularity: Granularity): Point[] {
+function buildPoints(records: MonthRecord[], granularity: Granularity, dateOf?: (month: number) => string): Point[] {
   const source =
     granularity === 'monthly'
       ? records
       : records.filter((r, i) => r.monthOfYear === 12 || i === records.length - 1);
   return source.map((r) => ({
     period: granularity === 'monthly' ? r.month : r.year,
-    label: granularity === 'monthly' ? `ماه ${formatNumber(r.month)} (سال ${formatNumber(r.year)})` : `پایان سال ${formatNumber(r.year)}`,
+    label:
+      (granularity === 'monthly' ? `ماه ${formatNumber(r.month)} (سال ${formatNumber(r.year)})` : `پایان سال ${formatNumber(r.year)}`) +
+      (dateOf ? ` · ${dateOf(r.month)}` : ''),
     totalUnits: Number(r.totalUnits),
     monthlyProfit: Number(r.monthlyProfit),
     cumulativeContribution: Number(r.cumulativeContribution),
@@ -52,13 +54,19 @@ function buildPoints(records: MonthRecord[], granularity: Granularity): Point[] 
 
 interface Props {
   records: MonthRecord[];
+  /** Calendar label for a simulation month. */
+  dateOf?: (month: number) => string;
+  /** Jalali year of a simulation month, for yearly axis ticks. */
+  yearOf?: (month: number) => number;
   granularity: Granularity;
   onGranularityChange: (g: Granularity) => void;
 }
 
-export function Charts({ records, granularity, onGranularityChange }: Props) {
-  const data = useMemo(() => buildPoints(records, granularity), [records, granularity]);
-  const xTick = (v: number) => formatNumber(v);
+export function Charts({ records, granularity, onGranularityChange, dateOf, yearOf }: Props) {
+  const data = useMemo(() => buildPoints(records, granularity, dateOf), [records, granularity, dateOf]);
+  // Yearly view: label each year-end with its Jalali year when a start date is known
+  const xTick = (v: number) =>
+    granularity === 'yearly' && yearOf ? yearOf(v * 12).toLocaleString('fa-IR', { useGrouping: false }) : formatNumber(v);
   const xTitle = granularity === 'monthly' ? 'ماه' : 'سال';
 
   return (
