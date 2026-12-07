@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { millionToToman, simulate, type ExtraDeposit, type InvestmentInputs } from './lib/calculator';
+import { millionToToman, simulate, type ExtraDeposit, type InvestmentInputs, type RecurringDeposit, type Withdrawal } from './lib/calculator';
 import {
   advancedToDraft,
   DEFAULT_ADVANCED,
@@ -24,7 +24,7 @@ import { Charts, type Granularity } from './components/Charts';
 import { MonthlyTable } from './components/MonthlyTable';
 import { Scenarios } from './components/Scenarios';
 import { SaveDialog } from './components/SaveDialog';
-import { ExtraDeposits, type ExtraDepositsHandle } from './components/ExtraDeposits';
+import { CashFlows, type CashFlowsHandle } from './components/CashFlows';
 import { AdvancedSettings } from './components/AdvancedSettings';
 import { IconDownload, IconInfo, IconPrint } from './components/Icons';
 import { oneOf, usePersistentState } from './hooks/usePersistentState';
@@ -35,6 +35,8 @@ export default function App() {
   /** The five core numeric settings (last valid values). */
   const [settings, setSettings] = useState<InvestmentInputs>(() => validateDraft(inputsToDraft(initial)).inputs ?? DEFAULT_INPUTS);
   const [extras, setExtras] = useState<ExtraDeposit[]>(() => initial.extraDeposits ?? []);
+  const [recurring, setRecurring] = useState<RecurringDeposit[]>(() => initial.recurringDeposits ?? []);
+  const [withdrawals, setWithdrawals] = useState<Withdrawal[]>(() => initial.withdrawals ?? []);
 
   // Advanced settings: yearly changes and payout phase
   const [advancedDraft, setAdvancedDraft] = useState<AdvancedDraft>(() => advancedToDraft(sanitizeAdvanced(initial)));
@@ -54,9 +56,11 @@ export default function App() {
     const out: InvestmentInputs = { ...settings };
     for (const key of Object.keys(advanced) as AdvancedKey[]) if (advanced[key]) out[key] = advanced[key];
     if (extras.length) out.extraDeposits = extras;
+    if (recurring.length) out.recurringDeposits = recurring;
+    if (withdrawals.length) out.withdrawals = withdrawals;
     return out;
-  }, [settings, advanced, extras]);
-  const extrasRef = useRef<ExtraDepositsHandle>(null);
+  }, [settings, advanced, extras, recurring, withdrawals]);
+  const cashFlowsRef = useRef<CashFlowsHandle>(null);
   const [granularity, setGranularity] = usePersistentState<Granularity>('granularity', 'yearly', oneOf('yearly', 'monthly'));
   const [scenarios, setScenarios] = useState<SavedScenario[]>(() => loadScenarios());
   const [saveOpen, setSaveOpen] = useState(false);
@@ -65,6 +69,10 @@ export default function App() {
 
   const { errors } = useMemo(() => validateDraft(draft), [draft]);
   const result = useMemo(() => simulate(inputs), [inputs]);
+  const shortfalls = useMemo(
+    () => new Map(result.records.filter((r) => r.withdrawalShortfall > 0n).map((r) => [r.month, r.withdrawalShortfall])),
+    [result],
+  );
 
   useEffect(() => saveCurrentInputs(inputs), [inputs]);
   useEffect(() => saveScenarios(scenarios), [scenarios]);
@@ -92,6 +100,8 @@ export default function App() {
     applyDraft(inputsToDraft(s.inputs));
     setAdvancedDraft(advancedToDraft(sanitizeAdvanced(s.inputs)));
     setExtras(s.inputs.extraDeposits ?? []);
+    setRecurring(s.inputs.recurringDeposits ?? []);
+    setWithdrawals(s.inputs.withdrawals ?? []);
     setToast(`سناریوی «${s.name}» بارگذاری شد`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -173,16 +183,19 @@ export default function App() {
           onToggle={setAdvancedOpen}
         />
 
-        <ExtraDeposits
-          ref={extrasRef}
-          extras={extras}
+        <CashFlows
+          ref={cashFlowsRef}
           totalMonths={inputs.totalYears * 12}
-          onAdd={(month, amountMillion) => {
-            setExtras((list) => [...list, { id: newId(), month, amountMillion }]);
-            setToast(`واریزی اضافه ${formatNumber(amountMillion)} میلیونی در ماه ${formatNumber(month)} ثبت شد`);
-          }}
-          onRemove={(id) => setExtras((list) => list.filter((e) => e.id !== id))}
-          onClearAll={() => setExtras([])}
+          startDate={startDate}
+          extras={extras}
+          recurring={recurring}
+          withdrawals={withdrawals}
+          shortfalls={shortfalls}
+          onExtrasChange={setExtras}
+          onRecurringChange={setRecurring}
+          onWithdrawalsChange={setWithdrawals}
+          newId={newId}
+          onNotify={setToast}
         />
 
         <PrintInputs inputs={inputs} />
@@ -200,7 +213,7 @@ export default function App() {
         <MonthlyTable
           records={result.records}
           depositMonths={inputs.depositMonths}
-          onAddExtra={(month) => extrasRef.current?.startForMonth(month)}
+          onAddExtra={(month) => cashFlowsRef.current?.startForMonth(month)}
         />
 
         <Scenarios

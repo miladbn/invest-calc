@@ -97,6 +97,19 @@ export function StatCards({ summary, inputs }: Props) {
         unit="تومان"
         footer="ارزش واحدها + ذخیره سود + باقی‌مانده واریزی"
       />
+      {summary.totalPaidOut + summary.totalWithdrawn > 0n && (
+        <StatCard
+          tone="profit"
+          icon={<IconWallet />}
+          title="کل نقدینگی برداشت‌شده"
+          value={summary.totalPaidOut + summary.totalWithdrawn}
+          format={money}
+          unit="تومان"
+          footer={`سود پرداختی: ${formatCompactToman(summary.totalPaidOut)} · برداشت‌های یک‌باره: ${formatCompactToman(summary.totalWithdrawn)}${
+            summary.unitsSoldTotal > 0n ? ` · ${formatNumber(summary.unitsSoldTotal)} واحد فروخته شد` : ''
+          }`}
+        />
+      )}
     </section>
   );
 }
